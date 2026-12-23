@@ -2540,18 +2540,19 @@ These requirements apply if the server assigns session IDs.
 - Session IDs MUST contain only visible ASCII characters in the range `0x21` to `0x7E`, per the MCP specification [1].
 - The server MUST return the session ID in the `Mcp-Session-Id` header of its response to `initialize`. A session ID MUST NOT appear in a URL.
 - The server MUST bind each session to the user who started it, and MUST reject a request from any other user in that session.
-- The server MUST validate the `Mcp-Session-Id` header on every request that uses an earlier protocol version, except `initialize`. It MUST reject a request without the header with `400 Bad Request`. It MUST reject a session ID that is unknown, ended, or expired with `404 Not Found`, so that the client starts a new session.
+- The server MUST authenticate a request before it checks the session ID. A request with missing or invalid credentials gets `401` (Section 7.1), whatever its session ID. Otherwise, a caller without credentials can learn which session IDs are in use.
+- The server MUST validate the `Mcp-Session-Id` header on every authenticated request that uses an earlier protocol version, except `initialize`. It MUST reject a request without the header with `400 Bad Request`. It MUST reject a session ID that is unknown, ended, or expired with `404 Not Found`, so that the client starts a new session.
 - The server SHOULD implement session expiration. RECOMMENDED: 30 minutes of idle timeout (no requests received).
 - Session state MUST NOT contain cached credentials or authorization decisions (Section 2.2). Session state, if any, SHOULD be limited to transport-level bookkeeping (message sequence numbers, SSE stream cursors).
 
 ### B.3 Tests
 
-These tests extend the checklist in Section 12.4. Use requests that use an earlier protocol version. If the server does not assign session IDs, skip the steps that need one.
+These tests extend the checklist in Section 12.4. Use requests that use an earlier protocol version. If the server does not assign session IDs, skip tests 1 and 3, and skip the part of test 2 that uses a valid session ID.
 
 1. **Session hijacking (T11):** Try to predict a session ID. As a second user with valid credentials, send a request with the first user's session ID. Verify that the server rejects it.
 2. **Missing authentication (T11):** Send a POST, a GET, and a DELETE request without credentials, first without a session ID and then with a valid one. Verify that the server returns `401` each time. For a GET or DELETE that the server does not support, `405` also passes. If the server has an IP allowlist feature, turn it on and repeat these requests from an address on the list.
 3. **Ended sessions (T11):** With valid credentials, end a session, if the server has a way to end one. If the server implements expiration, let another session expire. Send a request with each session ID. Verify that the server returns `404`. Then send a request that is not `initialize` and has no session ID. Verify that the server returns `400`.
-4. **Client isolation (T11):** Repeat item 15 of Section 12.4 with two sessions. Open the GET notification stream of each, if the server supports it. If the server sends requests to clients, verify that each request reaches only the client that it belongs to.
+4. **Client isolation (T11):** Repeat item 15 of Section 12.4 with two clients, each in its own session if the server assigns session IDs. Open the GET notification stream of each, if the server supports it. If the server sends requests to clients, verify that each request reaches only the client that it belongs to.
 
 #### Appendix B Checklist
 
@@ -2561,5 +2562,6 @@ These tests extend the checklist in Section 12.4. Use requests that use an earli
 - [ ] Session IDs are generated with a cryptographically secure RNG and contain only visible ASCII characters (0x21-0x7E) (B.2)
 - [ ] Session IDs never appear in URLs (B.2)
 - [ ] Each session is bound to the user who started it (B.2)
-- [ ] Requests that use an earlier protocol version and have no session ID get `400` (except `initialize`), and unknown, ended, or expired sessions get `404` (B.2)
+- [ ] Credentials are checked before the session ID (B.2)
+- [ ] Authenticated requests that use an earlier protocol version and have no session ID get `400` (except `initialize`), and unknown, ended, or expired sessions get `404` (B.2)
 - [ ] Session expiration is configured (recommended: 30 minutes idle timeout) (B.2)
