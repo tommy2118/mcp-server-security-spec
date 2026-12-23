@@ -26,6 +26,9 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 - Added the `denied` audit outcome to SPEC.md 9.5
 - Added the matching items to CHECKLIST.md
 - Added tool authorization and repeated write tests to SPEC.md 12.1 and 12.5, and a tool authorization bypass item to 12.4
+- Added SPEC.md 7.6.7, which requires servers that use OAuth over HTTP to publish Protected Resource Metadata, a test for it in 12.5, and RFC 9728 as reference [34]. The MCP specification already required this in version 2025-11-25 ([source](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization))
+- Added a requirement to SPEC.md 2.2: protect the integrity of state that the server encodes in opaque tokens, and reject a token that fails verification. This is this specification's own rule. MCP 2026-07-28 has a similar rule for `requestState`, and is reference [35] ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr))
+- Added the matching items to the SPEC.md section checklists, CHECKLIST.md, and COMPLIANCE_MATRIX.md
 - Added CoSAI / OASIS Workstream 4 MCP Security Taxonomy (approved January 8, 2026) as reference [22] in Appendix A, and added Asana tenant isolation and WordPress MCP privilege escalation incidents as real-world examples in THREAT_MODEL.md T10 (Confused Deputy) ([source](https://github.com/cosai-oasis/ws4-secure-design-agentic-systems/blob/main/whitepapers/model-context-protocol-security.md))
 - Added OWASP Top 10 for Agentic Applications 2026 as reference [19] in Appendix A ([source](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/))
 - Added CVE-2025-53109 / CVE-2025-53110 "EscapeRoute" (Cymulate, July 2025) as a real-world example in THREAT_MODEL.md T6 (Path Traversal) and as reference [20] in Appendix A ([source](https://cymulate.com/blog/cve-2025-53109-53110-escaperoute-anthropic/))
@@ -35,6 +38,8 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 ### Changed
 
 - Rechecked the older statistics and incidents against their sources, and corrected the ones that did not match
+- Corrected the OAuth metadata discovery description and scenario in THREAT_MODEL.md T5: discovery starts from the MCP server's Protected Resource Metadata ([source](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization))
+- Corrected SPEC.md 5.5: input validation errors are tool results with `isError: true`, not `-32602` protocol errors. Matched the tests in SPEC.md 12.3 and 12.5, and added a COMPLIANCE_MATRIX.md line ([source](https://modelcontextprotocol.io/specification/2025-11-25/server/tools))
 - Credited the 43% command injection and 30% SSRF figures to Equixly, as reference [29], instead of Endor Labs. Changed the 82% path traversal figure from "susceptible" to "use file operations that are prone to path traversal" ([Equixly](https://equixly.com/blog/2025/03/29/mcp-server-new-security-nightmare/), [Endor Labs](https://www.endorlabs.com/learn/classic-vulnerabilities-meet-ai-infrastructure-why-mcp-needs-appsec))
 - Replaced the 142.4x token amplification figure, which was credited to MCPTox, with 4.3x to 20.3x from the revised version of the paper it came from, as reference [30] ([source](https://arxiv.org/abs/2602.14798))
 - Corrected the MCPTox results in THREAT_MODEL.md T1 and the paper's title in reference [7] ([source](https://arxiv.org/abs/2508.14925))
