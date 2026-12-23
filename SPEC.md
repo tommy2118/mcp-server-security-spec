@@ -228,7 +228,7 @@ Concretely:
 - Tools MUST be implemented as pure functions or class methods with no mutable instance state. The server MUST NOT store tool execution context in instance variables, class variables, or global state between requests.
 - The server MUST NOT cache credentials, user sessions, or authorization decisions in memory across requests. Each tool invocation MUST authenticate to the backend independently or use a connection-scoped credential provided by the transport layer.
 - If state is needed across tool invocations (e.g., pagination cursors, workflow progress), it MUST be delegated to the backend or encoded in opaque tokens that the client passes back on subsequent calls. The server MUST NOT be the system of record for any state.
-- The server MUST treat an opaque token as untrusted input when the client passes it back. If the server encodes state in a token, and that state can affect authorization, resource access, or business logic, the server MUST protect the integrity of the token (e.g., with an HMAC or authenticated encryption). It MUST reject a token that fails verification. If the token is a tool argument, the rejection is a tool execution error (Section 5.5). The server MAY omit integrity protection only when a changed token can cause nothing worse than a failed request. This is a requirement of this specification for every opaque token. MCP 2026-07-28 has the same rule for its `requestState` field [35].
+- The server MUST treat an opaque token as untrusted input when the client passes it back. If the server encodes state in a token, it MUST protect the integrity of the token (e.g., with an HMAC or authenticated encryption). The server MAY omit this protection only when a changed token can do no more than cause a failed request, or return data that the caller can already request directly (e.g., another page of the same authorized list). It MUST reject a token that fails verification. If the token is a tool argument, the rejection is a tool execution error (Section 5.5). If the token is the `cursor` of an MCP list request (e.g., `tools/list`), the rejection is a `-32602` protocol error. This is a requirement of this specification for every opaque token. MCP 2026-07-28 has a similar rule for its `requestState` field [35], where only the failed-request exception applies.
 
 Stateless design eliminates an entire class of vulnerabilities: session fixation, state confusion, stale authorization, and cache poisoning. It also simplifies horizontal scaling and crash recovery --- a stateless server can be restarted at any time without data loss.
 
@@ -343,7 +343,7 @@ Least privilege limits the blast radius of every threat in the catalog. If the s
 - [ ] The server implements the thin adapter pattern: no business logic, no domain validation, protocol translation only (2.1)
 - [ ] All tools are stateless --- class methods or pure functions with no mutable instance state (2.2)
 - [ ] No credentials, sessions, or authorization decisions are cached in server memory (2.2)
-- [ ] State that the server encodes in opaque tokens is integrity-protected when it can affect authorization, resource access, or business logic, and tokens that fail verification are rejected (2.2)
+- [ ] State that the server encodes in opaque tokens is integrity-protected, unless a changed token can only cause a failed request or return data that the caller can already request, and tokens that fail verification are rejected (2.2)
 - [ ] The server uses a single outbound integration mechanism, or multiple mechanisms are independently validated and audited (2.3)
 - [ ] The server does not directly access databases, execute shell commands, or access the filesystem unless that is its documented purpose (2.3)
 - [ ] All five defense-in-depth layers are identified and assigned owners (2.4)
@@ -676,14 +676,14 @@ The MCP protocol defines two distinct error channels. Using the wrong channel fo
 | `-32700` | Parse Error: invalid JSON |
 | `-32600` | Invalid Request: malformed JSON-RPC |
 | `-32601` | Method Not Found: unknown method |
-| `-32602` | Invalid Params: the parameters are not valid for the method (e.g., an unknown tool, or a `tools/call` request with no tool name). Tool arguments that fail validation belong to Tier 2. |
+| `-32602` | Invalid Params: the parameters are not valid for the method (e.g., an unknown tool, a `tools/call` request with no tool name, `arguments` that is not an object, or an invalid `cursor` in a `tools/list` request). An `arguments` object that fails validation belongs to Tier 2. |
 | `-32603` | Internal Error: unexpected server failure |
 
 **Tier 2: Tool execution errors.** These apply only to `tools/call`. They indicate that the tool was invoked correctly at the protocol level, but its arguments were not valid, or the operation failed for business or runtime reasons (backend record not found, permission denied, backend timeout). Tool execution errors are returned as a normal tool result with `isError: true` and a sanitized text message.
 
 - The server MUST use standard JSON-RPC error codes for protocol-level errors.
 - The server MUST return `isError: true` in the tool result for business logic and runtime failures.
-- The server MUST return `isError: true` in the tool result when a tool's arguments fail its `input_schema` (Section 3.1) or server-side validation (Section 3.2). The MCP specification [1] classifies input validation errors as tool execution errors, so that the LLM can correct the arguments. The message SHOULD name the parameter and the rule that it did not meet.
+- The server MUST return `isError: true` in the tool result when the `arguments` object of a `tools/call` request fails the tool's `input_schema` (Section 3.1) or server-side validation (Section 3.2). The MCP specification [1] classifies input validation errors as tool execution errors, so that the LLM can correct the arguments. The message SHOULD name the parameter and the rule that it did not meet.
 - The server MUST NOT use protocol errors for business failures. A "course not found" response is a tool execution error (`isError: true`), not a JSON-RPC `-32602 Invalid Params`. Using protocol errors for business failures confuses the client, may trigger client-level retry logic, and conflates "the server is broken" with "the operation did not succeed."
 - Both tiers MUST be sanitized equally. Protocol errors and tool errors both enter the LLM context. The sanitization requirements of Section 5.1 apply to all error messages regardless of which tier they belong to.
 
@@ -705,7 +705,7 @@ The MCP protocol defines two distinct error channels. Using the wrong channel fo
 - [ ] IDs and metadata are preferred over raw user-generated text where possible (5.4)
 - [ ] Protocol errors use standard JSON-RPC codes (5.5)
 - [ ] Business logic failures use `isError: true`, not JSON-RPC error codes (5.5)
-- [ ] Input validation failures use `isError: true`, not `-32602` (5.5)
+- [ ] Tool arguments that fail validation use `isError: true`, not `-32602` (5.5)
 - [ ] Both protocol errors and tool errors are sanitized (5.5)
 
 # Part III: Transport, Authentication, and Network Security
@@ -1071,7 +1071,7 @@ An MCP client must learn which authorization server issues tokens for an MCP ser
 - The server MUST tell clients where to find the document in at least one of two ways:
   - It includes the document's URL in the `resource_metadata` parameter of the `WWW-Authenticate` header when it returns `401 Unauthorized`.
   - It serves the document at the well-known URI. To form this URI, insert `/.well-known/oauth-protected-resource` between the host and the path. For `https://mcp.example.com/v1`, the result is `https://mcp.example.com/.well-known/oauth-protected-resource/v1`.
-- The server SHOULD do both. The MCP specification accepts either one, but RFC 9728 requires the well-known URI. The MCP specification also permits a document at the root for an endpoint that has a path, but a client that follows RFC 9728 strictly does not use it.
+- The server SHOULD do both. The MCP specification accepts either one, but RFC 9728 requires the well-known URI. The MCP specification also permits a document at the root for an endpoint that has a path, but a client that follows RFC 9728 strictly uses that document only when the `WWW-Authenticate` header points to it.
 - The server MUST serve the document over HTTPS in production. An attacker who can change the document can send clients to a different authorization server.
 - The server SHOULD include a `scope` parameter in the `WWW-Authenticate` header, so that clients request only the scopes that they need (Section 7.6.6).
 
@@ -1752,7 +1752,7 @@ The following checklist SHOULD be executed manually or via automated security te
 ### 12.5 Conformance Testing
 
 - The server MUST pass MCP protocol conformance tests. If the MCP SDK provides a conformance test suite, the server MUST execute it as part of its CI pipeline. If no official suite exists, the server MUST have tests that verify correct JSON-RPC framing, method routing, and error code usage.
-- The server MUST correctly implement the two-tier error model (Section 5.5). Tests MUST verify that protocol errors return JSON-RPC error codes and that input validation errors and business logic errors return `isError: true` in the tool result. Tests MUST verify that the two tiers are never conflated.
+- The server MUST correctly implement the two-tier error model (Section 5.5). Tests MUST verify that protocol errors return JSON-RPC error codes and that tool argument validation errors and business logic errors return `isError: true` in the tool result. Tests MUST verify that the two tiers are never conflated.
 - If the server publishes Protected Resource Metadata (Section 7.6.7), tests MUST get the document by each route that the server offers. Tests MUST verify that its `resource` value is identical to the MCP endpoint URL.
 - Tool annotations MUST match actual behavior. Tests MUST verify that every tool annotated `readOnlyHint: true` does not modify backend state, that every tool annotated `destructiveHint: true` actually performs destructive operations, and that a second identical call to every write tool annotated `idempotentHint: true` does not change backend state again. Annotation accuracy is a security requirement (Section 4.3), not just a documentation concern --- clients and LLMs make decisions based on annotations.
 

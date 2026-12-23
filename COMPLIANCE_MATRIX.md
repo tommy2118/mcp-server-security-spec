@@ -16,7 +16,7 @@ This matrix maps official MCP specification requirements to the MCP Server Secur
 | Implement access controls on tools | MCP Spec: Security | 7.3, 7.4 | Partial | Backend delegates authorization via API. No tool-level visibility controls or per-category enable/disable. |
 | Rate limit tool invocations | MCP Spec: Security | 4.6 | Not Implemented | No per-tool, per-client, or global rate limiting. See Gap 2. |
 | Sanitize tool outputs | MCP Spec: Security | 5.1, 5.2 | Implemented | Error handling sanitizes error responses. HTML stripping and credential redaction in output formatting. |
-| Return input validation errors as tool execution errors (`isError: true`) | MCP Spec: Tools | 5.5 | Not assessed | Verify that arguments that fail validation do not return `-32602`. |
+| Return input validation errors as tool execution errors (`isError: true`) | MCP Spec: Tools | 5.5 | Not assessed | Verify that tool arguments that fail validation do not return `-32602`. |
 | Include tool annotations | MCP Spec: Tools | 4.3 | Not Implemented | No `readOnlyHint`, `destructiveHint`, `idempotentHint`, or `openWorldHint` on any tool. See Gap 1. |
 | Tool names MUST be unique within server | MCP Spec: Tools | 4.1 | Compliant | All tools use a namespace prefix with unique names. |
 | Tool descriptions MUST accurately describe behavior | MCP Spec: Tools | 4.2 | Partial | Descriptions exist but have not been audited for instruction-like patterns. See Gap 6. |
