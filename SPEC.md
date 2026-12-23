@@ -9,9 +9,9 @@
 
 ## About This Document
 
-This is an opinionated, actionable specification for building sound, safe, and secure MCP servers. The official MCP specification [36] acknowledges that "MCP itself cannot enforce these security principles at the protocol level" [38] and leaves implementation security largely unaddressed. This specification fills that gap with concrete requirements. It is self-contained so it can stand on its own, but the official MCP specification [36] remains essential reading for protocol-level details --- message formats, lifecycle, capability negotiation, and transport semantics.
+This is an opinionated, actionable specification for building sound, safe, and secure MCP servers. The official MCP specification [36] acknowledges that "MCP itself cannot enforce these security principles at the protocol level" [36] and leaves implementation security largely unaddressed. This specification fills that gap with concrete requirements. It is self-contained so it can stand on its own, but the official MCP specification [36] remains essential reading for protocol-level details --- message formats, lifecycle, capability negotiation, and transport semantics.
 
-**Protocol version.** The baseline is MCP 2026-07-28 [36]. A server that also accepts an earlier protocol version MUST meet the requirements in Appendix B in addition to the rest of this specification. "Earlier" means a version in which the client starts with an `initialize` request; the MCP specification calls these versions "legacy".
+**Protocol version.** The baseline is MCP 2026-07-28 [36]. An HTTP server that also accepts an earlier protocol version MUST meet the requirements in Appendix B in addition to the rest of this specification. "Earlier" means a version in which the client starts with an `initialize` request; the MCP specification calls these versions "legacy".
 
 This document uses the keywords MUST, MUST NOT, REQUIRED, SHALL, SHALL NOT, SHOULD, SHOULD NOT, RECOMMENDED, MAY, and OPTIONAL as defined in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) [4]. When these keywords appear in **uppercase**, they carry their normative RFC 2119 meaning. When they appear in lowercase, they carry their ordinary English meaning.
 
@@ -131,7 +131,7 @@ Boundary 4: External Data <-> LLM Context   The injection boundary.
 
 **Boundary 1: User to Host.** The user trusts the host application (e.g., Claude Desktop) to faithfully represent tool calls, request approval before execution, and display results accurately. This boundary is outside the server developer's control but determines the human-in-the-loop guarantees the system provides.
 
-**Boundary 2: Host/Client to MCP Server.** The client authenticates to the server over the MCP transport (stdio pipe, HTTP with auth headers). This boundary determines whether the server is talking to a legitimate client. For stdio transport, process-level isolation provides this boundary. For HTTP transport, TLS and session management are required.
+**Boundary 2: Host/Client to MCP Server.** The client authenticates to the server over the MCP transport (stdio pipe, HTTP with auth headers). This boundary determines whether the server is talking to a legitimate client. For stdio transport, process-level isolation provides this boundary. For HTTP transport, TLS and authentication of every request are required.
 
 **Boundary 3: MCP Server to Backend.** The server authenticates to the backend using its own credentials (API keys, service account tokens, OAuth tokens). This is the "deputy" boundary. The server exercises its backend authority based on what the LLM requests. If the LLM is manipulated, the server becomes an unwitting proxy. This boundary MUST enforce that the server can only perform operations within its intended scope, regardless of what the LLM asks for.
 
@@ -729,6 +729,7 @@ When the MCP server runs as a subprocess of the host application --- the model u
 - The server MUST NOT write non-MCP content to stdout. Diagnostic output, debug logging, progress messages, and warnings MUST be written to stderr. Any non-JSON-RPC content on stdout corrupts the MCP protocol stream and may cause the client to disconnect or misinterpret data.
 - Credentials SHOULD be passed to the server via environment variables set by the host process at launch time. This is the standard mechanism for subprocess credential injection and avoids credentials appearing in command-line arguments (which are visible in process listings).
 - The host SHOULD launch the server with a minimal set of environment variables --- only those the server requires. Leaking the host's full environment to the server violates the principle of least privilege.
+- For a request that uses MCP 2026-07-28, the server MUST read the protocol version and the client's capabilities from that request, not from an earlier one. A stdio process is not a session [36].
 
 The security boundary for stdio transport is the host process itself. The server inherits the host's user permissions, filesystem access, and network access. The server trusts whatever arrives on stdin because only the host process writes to that pipe. If the host is compromised, the server is compromised --- but that is true of any subprocess model and is outside the server's control.
 
@@ -764,7 +765,7 @@ This subsection defines requirements for MCP servers that use HTTP-based transpo
 
 MCP 2026-07-28 has no protocol sessions. Each request carries all the information that the server needs to process it [36].
 
-- The server MUST NOT use an earlier request, or the connection, to establish the client's identity or permissions.
+- The server MUST NOT use an earlier request, including one on the same connection, to establish the client's identity or permissions.
 - For a request that uses MCP 2026-07-28, the server MUST also read the protocol version and the client's capabilities from that request, not from an earlier one.
 - The server MUST NOT accept a session ID as proof of identity or permission.
 - For requests that use MCP 2026-07-28, the server SHOULD ignore an `Mcp-Session-Id` header, and SHOULD NOT create or return session IDs. A server that accepts only this version SHOULD answer HTTP GET and DELETE requests to the MCP endpoint with `405 Method Not Allowed`.
@@ -777,7 +778,7 @@ MCP 2026-07-28 has no protocol sessions. Each request carries all the informatio
 - If an SDK object does not keep the routing data of concurrent requests separate, the server MUST create a new object for each request.
 - If the SDK documentation does not say that concurrent clients can safely share an object, the server MUST create new objects, or a test MUST show that concurrent clients are isolated (Section 12.4, item 15).
 
-**Rationale:** A request ID is unique only among the requests of one client, so two clients can use the same ID. In the MCP TypeScript SDK, versions 1.10.0 to 1.25.3, a shared transport object could send a response to the wrong client when the IDs matched. A shared server object could send a notification to the client that connected last, even when no IDs matched (CVE-2026-25536) [23]. Some SDKs share one server object or one transport object between clients by design, and separate the routing data inside the SDK. The requirement is isolation, not a number of objects.
+**Rationale:** A request ID is unique only among the requests that one client has in progress, so two clients can use the same ID. In the MCP TypeScript SDK, versions 1.10.0 to 1.25.3, a shared transport object could send a response to the wrong client when the IDs matched. A shared server object could send a notification to the client that connected last, even when no IDs matched (CVE-2026-25536) [23]. Some SDKs share one server object or one transport object between clients by design, and separate the routing data inside the SDK. The requirement is isolation, not a number of objects.
 
 ### 6.3 Transport Isolation
 
@@ -808,7 +809,7 @@ server.run(transports: [stdio_transport, http_transport])  # Violates isolation
 - [ ] HTTP servers bind to `127.0.0.1` when running locally, never `0.0.0.0` (6.2)
 - [ ] HTTP servers use TLS in production (6.2)
 - [ ] HTTP servers validate the `Origin` header on every request (6.2)
-- [ ] HTTP servers do not use an earlier request, a connection, or a session ID to establish identity or permissions (6.2)
+- [ ] HTTP servers do not use an earlier request or a session ID to establish identity or permissions (6.2)
 - [ ] Servers that accept an earlier protocol version also meet Appendix B (6.2)
 - [ ] HTTP servers keep routing data separate, so that concurrent clients never receive each other's messages (6.2)
 - [ ] Each server process exposes exactly one transport (6.3)
@@ -979,7 +980,7 @@ The following table consolidates credential management requirements from this se
 
 ### 7.6 Authorization Hardening
 
-Sections 7.1--7.5 cover baseline authentication and authorization. This section addresses advanced OAuth requirements that the MCP specification (2026-07-28) [36] [37] mandates for HTTP transport servers. These requirements prevent token confusion, cross-server token reuse, and proxy-based confused deputy attacks. Stdio transport servers using API keys for backend authentication MAY skip 7.6.1--7.6.4 and 7.6.7 but MUST comply with 7.6.5 if they connect to third-party services.
+Sections 7.1--7.5 cover baseline authentication and authorization. This section addresses advanced OAuth requirements. The MCP specification (2026-07-28) [36] [37] defines most of them for HTTP transport servers that support authorization. The others are this specification's own hardening. These requirements prevent token confusion, cross-server token reuse, and proxy-based confused deputy attacks. Stdio transport servers using API keys for backend authentication MAY skip 7.6.1--7.6.4 and 7.6.7 but MUST comply with 7.6.5 if they connect to third-party services.
 
 **7.6.1 Token Audience Validation**
 
@@ -1375,12 +1376,12 @@ Log entries SHOULD use JSON format. JSON logs are machine-parseable, indexable b
 
 ### 9.4 MCP Protocol Logging
 
-The MCP specification [36] allows servers to send log messages to the client via `notifications/message`. These notifications appear in the host application and may be visible to the user or included in the LLM's context.
+The MCP specification [36] allows servers to send log messages to the client via `notifications/message`. In MCP 2026-07-28, the server MUST NOT send them unless the request includes the `io.modelcontextprotocol/logLevel` field. These notifications appear in the host application and may be visible to the user or included in the LLM's context.
 
 - Log messages sent via `notifications/message` MUST NOT contain credentials, PII, or internal infrastructure details. The same restrictions from Section 9.2 apply, but with even greater urgency: these messages go directly to the LLM context, where they become part of the attack surface (T2).
 - The server SHOULD rate-limit log notifications to the client. A server that sends a `notifications/message` for every tool invocation floods the client's context window and contributes to denial-of-wallet (T9). RECOMMENDED: limit to error and warning notifications only, maximum 10 per minute.
 - Server-side logging (to files, log aggregation services, or stderr) MAY be more detailed than client-facing log notifications, but MUST still comply with Section 9.2.
-- The server SHOULD use the MCP log level hierarchy (debug, info, notice, warning, error, critical, alert, emergency) for `notifications/message` and SHOULD default to `warning` as the minimum level sent to the client.
+- The server SHOULD use the MCP log level hierarchy (debug, info, notice, warning, error, critical, alert, emergency) for `notifications/message` and SHOULD default to `warning` as the minimum level sent to a client that uses an earlier protocol version. For MCP 2026-07-28, the request sets the level.
 
 ### 9.5 Audit Trail
 
@@ -2133,8 +2134,8 @@ This profile intentionally deviates from the stateless design principle (Section
 | Risk | Description | Primary Defense |
 |------|-------------|-----------------|
 | Token theft | Attacker gains access to stored third-party tokens | Encryption at rest, access control on secrets store |
-| Session fixation | Attacker binds a victim's third-party tokens to the attacker's MCP session | Session validation, user identity binding |
-| User identity confusion | Tokens for User A are exercised in User B's context | Per-user token scoping, session-to-user binding |
+| Session fixation | Attacker binds a victim's third-party tokens to the attacker's session or state | Check the authenticated user on every request, user identity binding |
+| User identity confusion | Tokens for User A are exercised in User B's context | Per-user token scoping, binding to the authenticated user on every request |
 | Credential leakage via tool outputs | Third-party tokens appear in tool responses that enter the LLM context | Output sanitization (Section 5.2), credential redaction |
 
 ### 15.4 Filesystem / CLI / Code-Execution Server
@@ -2341,7 +2342,7 @@ Elicitation allows MCP servers to request structured input from users through th
 Form mode collects structured input inline --- the client presents a form to the user and returns the response to the server through the MCP protocol channel. The data transits through the MCP client.
 
 - The server MUST NOT request sensitive information via form mode. Passwords, API keys, tokens, payment credentials, social security numbers, and other secrets MUST use URL mode (below) instead. Form mode data transits through the MCP client and is visible to it. Any data collected via form mode MUST be treated as potentially observable by the client application, the LLM, and any logging or telemetry the client performs.
-- The server SHOULD validate form responses against the expected schema. The MCP specification [36] restricts elicitation schemas to flat JSON objects with primitive types (string, number, boolean, enum). The server MUST reject responses that do not conform to the expected schema.
+- The server SHOULD validate form responses against the expected schema. The MCP specification [36] restricts elicitation schemas to flat JSON objects with primitive types (string, number, boolean, enum), and arrays only for multi-select enums. The server MUST reject responses that do not conform to the expected schema.
 - The three response actions (accept, decline, cancel) MUST all be handled gracefully. The server MUST NOT assume the user will always accept. A user who declines or cancels an elicitation request is exercising a legitimate choice, and the server MUST continue operating correctly. Specifically:
   - `accept`: Process the provided data.
   - `decline`: The user explicitly refused. The server SHOULD NOT re-request the same information immediately. Repeated re-requests are a user-hostile pattern and may violate consent requirements.
@@ -2516,13 +2517,19 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 
 # Appendix B: Servers That Accept Earlier Protocol Versions
 
-This appendix applies to an HTTP server that accepts a protocol version earlier than MCP 2026-07-28. In those versions, a client starts with an `initialize` request, and the server MAY assign a session ID. The requirements here are in addition to Sections 1--16. A server that accepts only MCP 2026-07-28 does not need this appendix.
+This appendix applies to an HTTP server that accepts a protocol version earlier than MCP 2026-07-28. In those versions, a client starts with an `initialize` request, and the server MAY assign a session ID. These requirements are in addition to Sections 1--16. A server that accepts only MCP 2026-07-28 does not need this appendix.
+
+The requirements apply only to requests that use an earlier protocol version. On a server that accepts both, Section 6.2 applies to requests that use MCP 2026-07-28, and those requests have no session ID.
+
+This appendix covers the Streamable HTTP transport. It does not cover the older HTTP+SSE transport, which is deprecated. A server SHOULD NOT offer HTTP+SSE.
+
+Where a requirement here has no citation, it is this specification's own rule and can be stricter than MCP.
 
 ### B.1 Authentication and Isolation
 
 - The server MUST authenticate and authorize every request, including each request in an existing session. The `initialize` request does not authorize the requests that follow it.
 - The server MUST NOT use a session ID as authentication [3].
-- The server MUST require authentication for the HTTP methods that these versions add: GET, which opens a notification stream, and DELETE, which ends a session.
+- If the server supports them, the server MUST require authentication for the two HTTP methods that only these versions use: GET, which opens a notification stream, and DELETE, which ends a session.
 - The server MUST keep the routing data of each session separate from the routing data of every other session. If an SDK object does not do this, the server MUST create a new object for each session. This extends the client isolation requirements in Section 6.2.
 
 ### B.2 Session Management
@@ -2533,7 +2540,7 @@ These requirements apply if the server assigns session IDs.
 - Session IDs MUST contain only visible ASCII characters in the range `0x21` to `0x7E`, per the MCP specification [1].
 - The server MUST return the session ID in the `Mcp-Session-Id` header of its response to `initialize`. A session ID MUST NOT appear in a URL.
 - The server MUST bind each session to the user who started it, and MUST reject a request from any other user in that session.
-- The server MUST validate the `Mcp-Session-Id` header on every request after `initialize`. It MUST reject a request without the header with `400 Bad Request`. It MUST reject a session ID that is unknown, ended, or expired with `404 Not Found`, so that the client starts a new session.
+- The server MUST validate the `Mcp-Session-Id` header on every request that uses an earlier protocol version, except `initialize`. It MUST reject a request without the header with `400 Bad Request`. It MUST reject a session ID that is unknown, ended, or expired with `404 Not Found`, so that the client starts a new session.
 - The server SHOULD implement session expiration. RECOMMENDED: 30 minutes of idle timeout (no requests received).
 - Session state MUST NOT contain cached credentials or authorization decisions (Section 2.2). Session state, if any, SHOULD be limited to transport-level bookkeeping (message sequence numbers, SSE stream cursors).
 
@@ -2542,16 +2549,17 @@ These requirements apply if the server assigns session IDs.
 These tests extend the checklist in Section 12.4.
 
 1. **Session hijacking (T11):** Try to predict a session ID. As a second user with valid credentials, send a request with the first user's session ID. Verify that the server rejects it.
-2. **Missing authentication (T11):** Send a POST, a GET, and a DELETE request without credentials, first without a session ID and then with a valid one. Verify that the server returns `401` each time.
-3. **Client isolation (T11):** Repeat item 15 of Section 12.4 with two sessions, and open the GET notification stream of each. If the server sends requests to clients, verify that each request reaches only the client that it belongs to.
+2. **Missing authentication (T11):** Send a POST, a GET, and a DELETE request without credentials, first without a session ID and then with a valid one. Verify that the server returns `401` each time. For a GET or DELETE that the server does not support, `405` also passes. If the server has an IP allowlist feature, repeat these requests from an address on the list.
+3. **Ended sessions (T11):** End a session, and let another one expire. Send a request with each session ID. Verify that the server returns `404`. Then send a request without a session ID, and verify that the server returns `400`.
+4. **Client isolation (T11):** Repeat item 15 of Section 12.4 with two sessions, and open the GET notification stream of each. If the server sends requests to clients, verify that each request reaches only the client that it belongs to.
 
 #### Appendix B Checklist
 
 - [ ] Every request is authenticated and authorized, including requests in an existing session (B.1)
-- [ ] GET and DELETE requests to the MCP endpoint require authentication (B.1)
+- [ ] GET and DELETE requests to the MCP endpoint require authentication, if the server supports them (B.1)
 - [ ] Session routing data is kept separate (B.1)
 - [ ] Session IDs are generated with a cryptographically secure RNG and contain only visible ASCII characters (0x21-0x7E) (B.2)
 - [ ] Session IDs never appear in URLs (B.2)
 - [ ] Each session is bound to the user who started it (B.2)
-- [ ] Requests without a session ID get `400`, and unknown, ended, or expired sessions get `404` (B.2)
+- [ ] Requests that use an earlier protocol version and have no session ID get `400` (except `initialize`), and unknown, ended, or expired sessions get `404` (B.2)
 - [ ] Session expiration is configured (recommended: 30 minutes idle timeout) (B.2)

@@ -14,7 +14,7 @@ The primary system under analysis is a **thin adapter MCP server** -- one that e
 ### Scope
 
 - Thin adapter MCP servers (servers that proxy to a backend API)
-- The MCP protocol itself (specification version 2025-03-26)
+- The MCP protocol itself (specification version 2026-07-28, and earlier versions where an entry says so)
 - The interaction between Claude Desktop/Claude Code (MCP clients) and MCP servers
 - Upstream dependencies (the MCP SDK, transitive packages)
 

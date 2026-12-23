@@ -30,10 +30,10 @@ This matrix maps official MCP specification requirements (version 2026-07-28, an
 |----------------------|--------|-----------|---------------------|-------|
 | Validate `Origin` header (HTTP transport) | MCP Spec: Transport | 6.2 | N/A | Stdio-only servers do not expose HTTP endpoints. |
 | Bind to localhost for local HTTP servers | MCP Spec: Transport | 6.2 | N/A | Stdio-only servers do not expose HTTP endpoints. |
-| Do not rely on earlier requests over the same connection | MCP Spec: Base Protocol | 6.2 | Not assessed | The SPEC.md requirement is in the HTTP section. The MCP rule also covers stdio. |
+| Do not rely on earlier requests over the same connection | MCP Spec: Base Protocol | 6.1, 6.2 | Not assessed | Applies to stdio and HTTP servers. |
 | Use cryptographically secure session IDs | MCP Spec: Transport | Appendix B.2 | N/A | Applies only to HTTP servers that accept a protocol version earlier than MCP 2026-07-28 and assign session IDs. |
 | Include `Mcp-Session-Id` header in the `initialize` response | MCP Spec: Transport | Appendix B.2 | N/A | Applies only to HTTP servers that accept a protocol version earlier than MCP 2026-07-28 and assign session IDs. |
-| Implement session expiration | MCP Spec: Transport | Appendix B.2 | N/A | Applies only to HTTP servers that accept a protocol version earlier than MCP 2026-07-28 and assign session IDs. |
+| Implement session expiration | This specification | Appendix B.2 | N/A | Applies only to HTTP servers that accept a protocol version earlier than MCP 2026-07-28 and assign session IDs. |
 | Use TLS in production | MCP Spec: Transport | 6.2, 8.3 | Implemented | HTTPS enforced for backend connections via startup validation. |
 | Stdio: read from stdin, write to stdout only | MCP Spec: Transport | 6.1 | Compliant | Clean stdio setup in server entrypoint. |
 | Stdio: no network listeners | MCP Spec: Transport | 6.1 | Compliant | No HTTP ports or sockets opened. |
