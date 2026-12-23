@@ -508,10 +508,15 @@ The MCP specification [1] defines tool annotations that communicate behavioral m
 
 - `readOnlyHint: true` for tools that do not modify backend state.
 - `destructiveHint: true` for tools that delete data or perform irreversible operations.
-- `idempotentHint: true` for tools where repeated calls with the same parameters produce the same result.
+- `idempotentHint: true` for tools where a repeated call with the same parameters has no additional effect on backend state.
 - `openWorldHint: true` for tools that interact with external systems beyond the server's backend.
 
 Annotations MUST accurately reflect the tool's actual behavior. A tool annotated `readOnlyHint: true` that modifies backend state is a security defect: the client may skip user confirmation for read-only tools, and the LLM may retry read-only tools more aggressively.
+
+A client or an LLM can repeat a call whose first attempt already succeeded, for example after a timeout.
+
+- A tool that changes backend state SHOULD be idempotent, and is then annotated `idempotentHint: true`. A backend can provide this with a uniqueness constraint or an idempotency key. The key MUST be the same for the repeated call, so the server MUST NOT generate a new key for each call. The server can derive the key from the tool's parameters or accept it as a parameter.
+- If such a tool is not idempotent, its timeout error SHOULD state that the outcome is unknown. The error SHOULD also tell the LLM to check the current state before it repeats the call.
 
 The following table classifies common tool categories by their annotations:
 
@@ -575,6 +580,7 @@ This phrasing works because it: (1) tells the LLM the failure is not due to bad 
 - [ ] Tool descriptions do not reference other tools by name (4.2)
 - [ ] Tool descriptions have been reviewed for embedded instruction patterns (4.2)
 - [ ] Every tool includes accurate `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` annotations (4.3)
+- [ ] Write tools are idempotent, or their timeout errors state that the outcome is unknown and to check the current state (4.3)
 - [ ] Parameters use precise types (`integer`, `boolean`, `enum`) rather than `string` for non-string values (4.4)
 - [ ] No tool accepts raw code, SQL, shell commands, or file paths unless that is its explicit purpose (4.4)
 - [ ] Sensitive values come from `server_context`, not tool parameters (4.4)
@@ -903,6 +909,8 @@ Not all tools carry the same risk. A tool that reads a course title is fundament
 - Destructive tools (delete, update, state transitions) SHOULD require additional authorization beyond the baseline transport-level authentication. This MAY take the form of: a higher-privilege API key, an explicit confirmation step in the tool's input schema, or a separate authorization check against a policy service.
 - The server MAY implement a permission model that maps client identities to allowed tool sets. For stdio transport where the client identity is implicit, this MAY be implemented via environment-variable-driven configuration (e.g., `ENABLED_TOOL_CATEGORIES=read,create`).
 - Each tool's authorization requirements SHOULD be documented. At minimum, document whether the tool is read-only, creates data, modifies data, or deletes data.
+- When the server restricts which tools a client can call, it MUST check every `tools/call` request before the tool's operation starts. Omitting a tool from `tools/list` is not sufficient, because a client can call a tool by name without listing it.
+- When the server denies a call, it MUST NOT start the tool's operation, and it MUST log the call with the status `denied` (Section 9.1). It MUST return a tool result with `isError: true` (Section 5.5), unless the HTTP transport refuses the request with `403 Forbidden` (Section 7.1).
 
 **Example tool classification:**
 
@@ -1051,6 +1059,7 @@ For OAuth-based servers, the relationship between requested OAuth scopes and exp
 - [ ] Development credentials are blocked in production (7.2)
 - [ ] Tools are classified by risk level (read, create, update, delete, transition) (7.3)
 - [ ] Destructive tools have additional authorization controls or can be disabled by configuration (7.3)
+- [ ] Tool restrictions are checked on every `tools/call` request before the operation starts, not only in `tools/list` (7.3)
 - [ ] The server does not make authorization decisions that belong to the backend (7.4)
 - [ ] Per-user identity is passed to the backend when supported (7.4)
 - [ ] All credential management requirements in the 7.5 table are satisfied (7.5)
@@ -1092,9 +1101,11 @@ In MCP servers, SSRF risk arises when tool parameters contain URLs or hostnames 
   - `192.168.0.0/16` (RFC 1918 private)
   - `169.254.0.0/16` (link-local, includes cloud metadata at `169.254.169.254`)
   - `::1/128` (IPv6 loopback)
+  - `::/128` (IPv6 unspecified address, which can reach loopback)
   - `fc00::/7` (IPv6 unique local)
   - `fe80::/10` (IPv6 link-local)
   - `0.0.0.0/8` (this network)
+  - `100.100.100.200/32` (Alibaba Cloud metadata, see Section 3.4)
 
 - The server MUST re-validate the resolved IP address after following HTTP redirects. An attacker can host an allowed URL that redirects to an internal IP address (DNS rebinding). The server MUST resolve and validate the IP at each redirect hop.
 - The server SHOULD use a dedicated HTTP client with a connection hook that performs IP validation before the TCP connection is established. This prevents time-of-check-to-time-of-use (TOCTOU) race conditions between DNS resolution and connection.
@@ -1104,6 +1115,10 @@ In MCP servers, SSRF risk arises when tool parameters contain URLs or hostnames 
 **Reference pattern --- URL validation:**
 
 ```ruby
+require "ipaddr"
+require "resolv"
+require "uri"
+
 module MyMcp
   module UrlValidation
     BLOCKED_RANGES = [
@@ -1113,18 +1128,24 @@ module MyMcp
       IPAddr.new("192.168.0.0/16"),
       IPAddr.new("169.254.0.0/16"),
       IPAddr.new("::1/128"),
+      IPAddr.new("::/128"),
       IPAddr.new("fc00::/7"),
       IPAddr.new("fe80::/10"),
-      IPAddr.new("0.0.0.0/8")
+      IPAddr.new("0.0.0.0/8"),
+      IPAddr.new("100.100.100.200/32")
     ].freeze
 
     def self.safe_url?(url)
       uri = URI.parse(url)
-      return false unless %w[http https].include?(uri.scheme)
+      return false unless uri.scheme == "https" && uri.hostname
 
-      addresses = Resolv.getaddresses(uri.host)
-      addresses.all? do |addr|
-        ip = IPAddr.new(addr)
+      # hostname removes the brackets from an IPv6 literal; host keeps them, and the lookup then finds nothing
+      addresses = Resolv.getaddresses(uri.hostname)
+
+      # [].all? is true, so a host with no addresses needs its own check
+      addresses.any? && addresses.all? do |addr|
+        # native turns an IPv4-mapped IPv6 address (::ffff:127.0.0.1) back into IPv4
+        ip = IPAddr.new(addr).native
         BLOCKED_RANGES.none? { |range| range.include?(ip) }
       end
     rescue URI::InvalidURIError, Resolv::ResolvError
@@ -1134,7 +1155,7 @@ module MyMcp
 end
 ```
 
-This module resolves the hostname, checks every resolved IP against the blocklist, and returns `false` for any blocked address. Tools that accept URLs MUST call this validation before making outbound requests.
+This module accepts only `https`, resolves the hostname, and checks every resolved IP against the blocklist. It returns `false` for any blocked address and for any host that does not resolve. It does not cover configured backend endpoints that use `http` (Section 3.4). Tools that accept URLs MUST call this validation before making outbound requests.
 
 ### 8.2 Outbound Request Restrictions
 
@@ -1225,7 +1246,7 @@ Every tool invocation MUST produce a structured log entry containing, at minimum
 - **Timestamp** in ISO 8601 format with timezone (e.g., `2026-03-29T14:32:01.847Z`)
 - **Tool name** (e.g., `acme_search_courses`)
 - **Sanitized parameters** (see Section 9.2 for what MUST be redacted)
-- **Result status**: `success`, `error`, `rate_limited`, or `timeout`
+- **Result status**: `success`, `error`, `denied`, `rate_limited`, or `timeout`. Use `denied` when the server or the backend refused the call because the caller lacks permission
 - **Duration** in milliseconds
 - **Client identifier**, if available from the transport layer (for HTTP transport, this is the authenticated client identity; for stdio, this MAY be the host application name)
 - **Request ID** for correlation across log entries, backend requests, and error reports
@@ -1239,7 +1260,7 @@ Beyond tool invocations, the following events MUST also be logged:
 | Server startup | INFO | Timestamp, server version, transport type, environment |
 | Server shutdown | INFO | Timestamp, reason (signal, error, manual), uptime duration |
 | Authentication failure | WARN | Timestamp, client identifier (if available), failure reason (generic) |
-| Authorization failure | WARN | Timestamp, tool name, client identifier, denial reason |
+| Authorization failure | WARN | Timestamp, request ID, tool name, client identifier, denial reason |
 | Rate limit triggered | WARN | Timestamp, tool name, client identifier, limit type (per-tool, per-client, global) |
 | Configuration change detected | WARN | Timestamp, changed parameter name (not value), previous state, new state |
 | Backend connection failure | ERROR | Timestamp, backend identifier, failure type (timeout, refused, TLS error), retry count |
@@ -1266,14 +1287,19 @@ module MyMcp
     ].freeze
 
     def self.sanitize_params(params)
-      params.transform_values.with_index do |(key, value), _|
-        if SENSITIVE_KEYS.any? { |k| key.to_s.downcase.include?(k) }
-          "[REDACTED]"
-        elsif value.is_a?(String) && value.length > 200
-          "#{value[0..199]}[TRUNCATED]"
-        else
-          value
-        end
+      params.to_h { |key, value| [key, sensitive?(key) ? "[REDACTED]" : summarize(value)] }
+    end
+
+    def self.sensitive?(key)
+      SENSITIVE_KEYS.any? { |sensitive_key| key.to_s.downcase.include?(sensitive_key) }
+    end
+
+    def self.summarize(value)
+      case value
+      when Hash then sanitize_params(value)
+      when Array then value.map { |item| summarize(item) }
+      when String then value.length > 200 ? "#{value[0, 200]}[TRUNCATED]" : value
+      else value
       end
     end
   end
@@ -1323,11 +1349,11 @@ The MCP specification [1] allows servers to send log messages to the client via 
 
 An audit trail differs from application logs. Application logs aid debugging and monitoring. Audit trails provide a tamper-evident record of security-relevant actions for compliance, incident investigation, and forensic analysis.
 
-- All destructive operations (delete, archive, state transitions, permission changes) MUST produce audit entries. A destructive tool invocation without an audit entry is unaccountable.
+- All destructive operations (delete, archive, state transitions, permission changes) MUST produce audit entries. A destructive tool invocation without an audit entry is unaccountable. A denied destructive call SHOULD also produce an audit entry, with the outcome `denied`.
 - Audit entries MUST be immutable. Once written, an audit entry MUST NOT be modifiable or deletable by the application. This typically means append-only storage: a write-only log stream, an append-only database table, or an external audit service.
 - Audit log retention SHOULD be configurable. RECOMMENDED: 90 days minimum. Regulatory requirements may mandate longer retention (e.g., FERPA for education records, which is relevant to the education domain).
 - Audit logs SHOULD be stored separately from application logs. Application logs may be rotated, truncated, or purged for operational reasons. Audit logs MUST NOT be subject to the same lifecycle. Separate storage also enables separate access controls --- application logs may be accessible to the engineering team, while audit logs may require additional authorization.
-- Each audit entry MUST contain: timestamp, actor (client identifier and, when available, end-user identity), action (tool name and operation type), target (resource identifier), outcome (success or failure), and the request ID for correlation with application logs.
+- Each audit entry MUST contain: timestamp, actor (client identifier and, when available, end-user identity), action (tool name and operation type), target (resource identifier), outcome (`success`, `failure`, or `denied`), and the request ID for correlation with application logs.
 
 **RECOMMENDED audit entry format:**
 
@@ -1352,6 +1378,7 @@ An audit trail differs from application logs. Application logs aid debugging and
 #### Section 9 Checklist
 
 - [ ] Every tool invocation produces a structured log entry with all required fields: timestamp, tool name, sanitized parameters, status, duration, client identifier, request ID (9.1)
+- [ ] Denied calls are logged with the status `denied`, and the authorization failure event has the same request ID (9.1)
 - [ ] Server startup, shutdown, auth failures, rate limit triggers, and backend connection failures are logged (9.1)
 - [ ] Credentials, API keys, tokens, and passwords never appear in logs at any level (9.2)
 - [ ] PII is excluded from logs unless regulatory requirements mandate it, and if so, it is in a separate access-controlled stream (9.2)
@@ -1589,6 +1616,8 @@ The following table defines the categories of security tests, what they verify, 
 | **Input validation** | Every tool rejects malformed, oversized, and malicious inputs per Section 3 | Every PR |
 | **Output sanitization** | Error messages and tool outputs do not leak internal details per Section 5 | Every PR |
 | **Rate limiting** | Per-tool, per-client, and global limits trigger correctly; error messages discourage retry | Every PR |
+| **Tool authorization** | When the server restricts tools, a client without permission cannot run a restricted tool, including one omitted from its `tools/list`. Tests verify that the server returns `isError: true`, or `403` when the HTTP transport refuses the request, that the operation did not start, that backend state is unchanged, and that the log entry for the request ID has the status `denied` (Sections 7.3 and 9.1) | Every PR |
+| **Repeated writes** | A write that is sent twice, including after a timeout, changes backend state once. This applies to write tools that are annotated `idempotentHint: true` (Section 4.3) | Every PR |
 | **Credential handling** | No credentials in logs, source code, error messages, or tool outputs | Every PR |
 | **Schema conformance** | Every tool's `input_schema` rejects `additionalProperties`, enforces `required` fields, validates types | Every PR |
 | **Tool description hygiene** | No tool descriptions contain behavioral directives, cross-tool references, or instruction patterns | Every PR |
@@ -1681,12 +1710,13 @@ The following checklist SHOULD be executed manually or via automated security te
 10. **Credential leakage:** Search all log output, error responses, and tool outputs for any credential material. Trigger authentication failures and backend errors. Verify no credentials appear in any output channel.
 11. **Session hijacking (T11, HTTP only):** If the server uses HTTP transport, attempt to reuse session IDs, predict session IDs, and access sessions from different IP addresses. Verify session isolation.
 12. **Denial-of-wallet (T9):** Trigger a tool error and observe whether the error message encourages retry. Verify rate limit error messages explicitly discourage retry per Section 4.6.
+13. **Tool authorization bypass (T10):** As a client without permission, call each restricted tool directly by name. Verify that the server returns an error, that the operation did not run, and that the call is logged with the status `denied`. An error response alone does not show that the operation was stopped.
 
 ### 12.5 Conformance Testing
 
 - The server MUST pass MCP protocol conformance tests. If the MCP SDK provides a conformance test suite, the server MUST execute it as part of its CI pipeline. If no official suite exists, the server MUST have tests that verify correct JSON-RPC framing, method routing, and error code usage.
 - The server MUST correctly implement the two-tier error model (Section 5.5). Tests MUST verify that protocol errors return JSON-RPC error codes and that business logic errors return `isError: true` in the tool result. Tests MUST verify that the two tiers are never conflated.
-- Tool annotations MUST match actual behavior. Tests MUST verify that every tool annotated `readOnlyHint: true` does not modify backend state, and that every tool annotated `destructiveHint: true` actually performs destructive operations. Annotation accuracy is a security requirement (Section 4.3), not just a documentation concern --- clients and LLMs make decisions based on annotations.
+- Tool annotations MUST match actual behavior. Tests MUST verify that every tool annotated `readOnlyHint: true` does not modify backend state, that every tool annotated `destructiveHint: true` actually performs destructive operations, and that a second identical call to every write tool annotated `idempotentHint: true` does not change backend state again. Annotation accuracy is a security requirement (Section 4.3), not just a documentation concern --- clients and LLMs make decisions based on annotations.
 
 ```ruby
 # spec/security/annotation_accuracy_spec.rb
@@ -1719,12 +1749,13 @@ end
 #### Section 12 Checklist
 
 - [ ] All security test categories from the 12.1 table are implemented and run at the specified frequency (12.1)
+- [ ] Tests for denied tool calls verify that the operation did not run, not only that an error was returned (12.1)
 - [ ] An automated tool description scan runs in CI and flags directive patterns, cross-tool references, and excessive length (12.2)
 - [ ] No tool description references another tool by name (12.2)
 - [ ] All tool descriptions are under 500 characters (12.2)
 - [ ] Fuzzing with malformed JSON, oversized payloads, unicode edge cases, and injection payloads has been performed (12.3)
 - [ ] The server handles all fuzz inputs gracefully without crashes or information disclosure (12.3)
-- [ ] All 12 items in the penetration testing checklist have been executed (12.4)
+- [ ] All 13 items in the penetration testing checklist have been executed (12.4)
 - [ ] MCP protocol conformance tests pass (12.5)
 - [ ] The two-tier error model is correctly implemented and tested (12.5)
 - [ ] Tool annotations match actual behavior, verified by tests (12.5)
@@ -2085,45 +2116,60 @@ A filesystem/CLI/code-execution server accesses the local filesystem, executes s
 
 ```ruby
 # Reference pattern --- path canonicalization and validation
+# A refusal is a StandardError, so a plain rescue in a tool catches it
+AccessDenied = Class.new(StandardError)
+
 def validate_path!(user_path, allowed_root:)
-  # 1. Expand to absolute path (resolves ~, relative paths)
-  expanded = File.expand_path(user_path)
+  # 1. Resolve symlinks in the configured root
+  root = File.realpath(allowed_root)
 
-  # 2. Resolve symlinks to get the real path
-  canonical = File.realpath(expanded)
+  # 2. Resolve the path from the root, symlinks included. The last component may not exist
+  #    yet, so this covers new files, and it follows a symlink whose target does not exist
+  canonical = begin
+    File.realdirpath(user_path, root)
+  rescue SystemCallError
+    nil
+  end
 
-  # 3. Verify the canonical path starts with the allowed root
-  unless canonical.start_with?(allowed_root)
-    raise SecurityError, "Access denied: path outside allowed directory"
+  # 3. Verify the canonical path is the root or inside it. The trailing slashes keep /data
+  #    from matching /data-secret. One message covers every cause, because a separate
+  #    message would show which paths exist outside the root
+  unless canonical && "#{canonical}/".start_with?("#{root}/")
+    raise AccessDenied, "Access denied: path is outside the allowed directory or cannot be resolved"
   end
 
   canonical
-rescue Errno::ENOENT
-  # File does not exist --- validate the parent directory instead
-  parent = File.dirname(File.expand_path(user_path))
-  canonical_parent = File.realpath(parent)
-  unless canonical_parent.start_with?(allowed_root)
-    raise SecurityError, "Access denied: path outside allowed directory"
-  end
-  File.join(canonical_parent, File.basename(user_path))
 end
 ```
 
 **TOCTOU warning:** Path canonicalization and the subsequent filesystem operation are not atomic. On write paths, an attacker with filesystem access can create a symlink between the validation check and the file write (a time-of-check-to-time-of-use race). For write operations in multi-tenant or hostile environments, consider opening the file with `O_NOFOLLOW` or performing the operation in a chroot/namespace where symlink targets outside the root are unreachable.
 
 - Command execution MUST use parameterized interfaces (e.g., `Process.spawn` with array arguments), NEVER shell interpolation. The server MUST maintain an allowlist of permitted commands.
+- The server MUST validate the arguments of each permitted command. A tool parameter MUST NOT be read as a command option unless the server allowlists that option. An allowlist of commands is not sufficient, because an option can make a permitted command run another command or read another file.
 
 ```ruby
-# Correct: parameterized execution, no shell interpolation
-allowed_commands = %w[git ls find].freeze
+# Reference pattern --- parameterized execution, no shell interpolation
+# Uses AccessDenied and validate_path! from the path validation pattern in this section
+require "open3"
+
+# git and find are absent because their arguments can run other commands
+# (git -c alias.x='!cmd', find -exec). Such a command needs its own argument rules
+ALLOWED_COMMANDS = %w[ls].freeze
 
 def execute_command(command, *args, allowed_root:)
-  unless allowed_commands.include?(command)
-    raise SecurityError, "Command not permitted: #{command}"
+  unless ALLOWED_COMMANDS.include?(command)
+    raise AccessDenied, "Command not permitted: #{command}"
+  end
+
+  # Every argument is a path inside the root. Options are refused
+  args.each do |arg|
+    raise AccessDenied, "Option not permitted: #{arg}" if arg.start_with?("-")
+
+    validate_path!(arg, allowed_root: allowed_root)
   end
 
   # Array form of spawn bypasses the shell entirely
-  stdout, stderr, status = Open3.capture3(command, *args)
+  stdout, stderr, status = Open3.capture3(command, *args, chdir: allowed_root)
   { stdout: stdout, stderr: stderr, exit_code: status.exitstatus }
 end
 
@@ -2185,6 +2231,7 @@ The following table maps specification requirements to server profiles. Use this
 - [ ] For Stateful Auth profile: Token revocation is implemented for both user and admin (15.3)
 - [ ] For Filesystem / CLI profile: The server runs in a sandbox (15.4)
 - [ ] For Filesystem / CLI profile: Filesystem access is restricted to configured root directories with path canonicalization (15.4)
+- [ ] For Filesystem / CLI profile: Tool parameters cannot be read as command options, except allowlisted options (15.4)
 - [ ] For Filesystem / CLI profile: Command execution uses parameterized interfaces with a command allowlist (15.4)
 - [ ] For Filesystem / CLI profile: Code execution runs in an isolated environment with resource limits (15.4)
 - [ ] For Filesystem / CLI profile: Executed code does not run with server-level privileges (15.4)

@@ -32,6 +32,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] `maxItems` on every array parameter (SPEC 3.3)
 - [ ] `enum` used for parameters with known value sets (SPEC 3.1)
 - [ ] Tool annotations set: `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint` (SPEC 4.3)
+- [ ] Write tools are idempotent, or their timeout errors state that the outcome is unknown and to check the current state (SPEC 4.3)
 
 **Description**
 
@@ -73,6 +74,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 
 - [ ] Structured logging for tool invocations (tool name, parameters, duration, outcome) (SPEC 9)
 - [ ] Structured logging for authentication events (SPEC 9)
+- [ ] Denied tool calls logged with the status `denied` and a request ID (SPEC 9.1)
 - [ ] Structured logging for errors (SPEC 9)
 - [ ] No credentials in logs at any level, including partial values (SPEC 7.1, 9)
 - [ ] Tool inputs sanitized before inclusion in log messages (SPEC 3.5)
@@ -141,6 +143,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] Server profile is identified (thin adapter / HTTP proxy / stateful auth / filesystem-CLI) (15.1-15.4)
 - [ ] Profile-specific requirements from Section 15.5 matrix are applied
 - [ ] Filesystem/CLI servers run in a sandbox (MUST) (15.4)
+- [ ] Filesystem/CLI servers keep tool parameters from being read as command options (MUST) (15.4)
 - [ ] Stateful auth servers encrypt tokens at rest (15.3)
 
 ---
@@ -152,6 +155,8 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] Injection tests pass (SQL, shell, path traversal, GraphQL, log injection; SPEC 3.5)
 - [ ] SSRF tests pass (private IPs, metadata endpoints, DNS rebinding via redirect; SPEC 3.4, 8.1)
 - [ ] Authentication bypass tests pass (missing credentials, invalid tokens; SPEC 7.1)
+- [ ] Tool authorization tests pass (a denied call returns an error, does not run, and is logged; SPEC 7.3, 12.1)
+- [ ] Repeated write tests pass (for tools annotated `idempotentHint: true`, a write sent twice changes state once; SPEC 4.3, 12.1)
 - [ ] Rate limit tests pass (per-tool, global, error message content; SPEC 4.6)
 - [ ] Output sanitization tests pass (error messages, large responses, credential stripping; SPEC 5)
 
