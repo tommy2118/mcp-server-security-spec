@@ -11,7 +11,7 @@
 
 This is an opinionated, actionable specification for building sound, safe, and secure MCP servers. The official MCP specification [36] acknowledges that "MCP itself cannot enforce these security principles at the protocol level" [36] and leaves implementation security largely unaddressed. This specification fills that gap with concrete requirements. It is self-contained so it can stand on its own, but the official MCP specification [36] remains essential reading for protocol-level details --- message formats, lifecycle, capability negotiation, and transport semantics.
 
-**Protocol version.** The baseline is MCP 2026-07-28 [36]. An HTTP server that also accepts an earlier protocol version MUST meet the requirements in Appendix B in addition to the rest of this specification. "Earlier" means a version in which the client starts with an `initialize` request; the MCP specification calls these versions "legacy".
+**Protocol version.** The baseline is MCP 2026-07-28 [36]. An HTTP server that accepts an earlier protocol version, alone or together with MCP 2026-07-28, MUST meet the requirements in Appendix B in addition to the rest of this specification. "Earlier" means a version in which the client starts with an `initialize` request; the MCP specification calls these versions "legacy".
 
 This document uses the keywords MUST, MUST NOT, REQUIRED, SHALL, SHALL NOT, SHOULD, SHOULD NOT, RECOMMENDED, MAY, and OPTIONAL as defined in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) [4]. When these keywords appear in **uppercase**, they carry their normative RFC 2119 meaning. When they appear in lowercase, they carry their ordinary English meaning.
 
@@ -769,7 +769,7 @@ MCP 2026-07-28 has no protocol sessions. Each request carries all the informatio
 - For a request that uses MCP 2026-07-28, the server MUST also read the protocol version and the client's capabilities from that request, not from an earlier one.
 - The server MUST NOT accept a session ID as proof of identity or permission.
 - For requests that use MCP 2026-07-28, the server SHOULD ignore an `Mcp-Session-Id` header, and SHOULD NOT create or return session IDs. A server that accepts only this version SHOULD answer HTTP GET and DELETE requests to the MCP endpoint with `405 Method Not Allowed`.
-- If the server also accepts an earlier protocol version, it MUST also meet the requirements in Appendix B.
+- If the server accepts an earlier protocol version, it MUST also meet the requirements in Appendix B.
 
 **Client isolation:**
 
@@ -2519,11 +2519,11 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 
 This appendix applies to an HTTP server that accepts a protocol version earlier than MCP 2026-07-28. In those versions, a client starts with an `initialize` request, and the server MAY assign a session ID. These requirements are in addition to Sections 1--16. A server that accepts only MCP 2026-07-28 does not need this appendix.
 
-The requirements apply only to requests that use an earlier protocol version. On a server that accepts both, Section 6.2 applies to requests that use MCP 2026-07-28, and those requests have no session ID.
+The requirements here apply only to requests that use an earlier protocol version. Section 6.2 applies to every request, except where it names MCP 2026-07-28. A request that uses MCP 2026-07-28 does not need a session ID.
 
 This appendix covers the Streamable HTTP transport. It does not cover the older HTTP+SSE transport, which is deprecated. A server SHOULD NOT offer HTTP+SSE.
 
-Where a requirement here has no citation, it is this specification's own rule and can be stricter than MCP.
+Some requirements here are stricter than MCP. For example, MCP recommends that a server bind a session to its user [3], and this specification requires it.
 
 ### B.1 Authentication and Isolation
 
@@ -2546,12 +2546,12 @@ These requirements apply if the server assigns session IDs.
 
 ### B.3 Tests
 
-These tests extend the checklist in Section 12.4.
+These tests extend the checklist in Section 12.4. Use requests that use an earlier protocol version. If the server does not assign session IDs, skip the steps that need one.
 
 1. **Session hijacking (T11):** Try to predict a session ID. As a second user with valid credentials, send a request with the first user's session ID. Verify that the server rejects it.
-2. **Missing authentication (T11):** Send a POST, a GET, and a DELETE request without credentials, first without a session ID and then with a valid one. Verify that the server returns `401` each time. For a GET or DELETE that the server does not support, `405` also passes. If the server has an IP allowlist feature, repeat these requests from an address on the list.
-3. **Ended sessions (T11):** End a session, and let another one expire. Send a request with each session ID. Verify that the server returns `404`. Then send a request without a session ID, and verify that the server returns `400`.
-4. **Client isolation (T11):** Repeat item 15 of Section 12.4 with two sessions, and open the GET notification stream of each. If the server sends requests to clients, verify that each request reaches only the client that it belongs to.
+2. **Missing authentication (T11):** Send a POST, a GET, and a DELETE request without credentials, first without a session ID and then with a valid one. Verify that the server returns `401` each time. For a GET or DELETE that the server does not support, `405` also passes. If the server has an IP allowlist feature, turn it on and repeat these requests from an address on the list.
+3. **Ended sessions (T11):** With valid credentials, end a session, if the server has a way to end one. If the server implements expiration, let another session expire. Send a request with each session ID. Verify that the server returns `404`. Then send a request that is not `initialize` and has no session ID. Verify that the server returns `400`.
+4. **Client isolation (T11):** Repeat item 15 of Section 12.4 with two sessions. Open the GET notification stream of each, if the server supports it. If the server sends requests to clients, verify that each request reaches only the client that it belongs to.
 
 #### Appendix B Checklist
 
