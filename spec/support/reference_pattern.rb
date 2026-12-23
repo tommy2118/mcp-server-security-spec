@@ -1,7 +1,7 @@
 require "prism"
 
-# A Ruby sample in SPEC.md, evaluated from the document's own text so that a spec
-# exercises what a reader copies.
+# A Ruby sample in SPEC.md, or in another document a spec passes in. It is evaluated from
+# the document's own text so that a spec exercises what a reader copies.
 class ReferencePattern
   DOCUMENT_PATH = File.expand_path("../../SPEC.md", __dir__)
   RUBY_FENCE = /^```ruby\n(.*?)^```$/m

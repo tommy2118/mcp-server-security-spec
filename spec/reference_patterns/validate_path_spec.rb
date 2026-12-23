@@ -7,13 +7,6 @@ RSpec.describe "SPEC.md 15.4 validate_path!" do
     validator.validate_path!(path, allowed_root: root)
   end
 
-  def write_file(*segments)
-    File.join(workspace, *segments).tap do |path|
-      FileUtils.mkdir_p(File.dirname(path))
-      File.write(path, "content")
-    end
-  end
-
   it "returns the path of an existing file inside the root" do
     lesson = write_file("data", "lesson.txt")
 

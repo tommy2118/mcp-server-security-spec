@@ -449,7 +449,8 @@ def call(file_path:)
   base_dir = File.realpath("/projects")
   full_path = File.realpath(File.join(base_dir, file_path))
 
-  unless full_path.start_with?(base_dir)
+  # The trailing slashes keep /projects from matching /projects-secret
+  unless "#{full_path}/".start_with?("#{base_dir}/")
     raise SecurityError, "Path traversal detected"
   end
 
@@ -474,7 +475,7 @@ end
 | Mitigation | SPEC.md Reference |
 |---|---|
 | Resolve paths to their canonical form using `File.realpath` before use | Section 3.5 |
-| Validate that the resolved path starts with the allowed base directory | Section 3.5 |
+| Validate that the resolved path is the allowed base directory or inside it. A plain string-prefix check also accepts a sibling such as `/projects-secret` | Section 3.5 |
 | Use an allowlist of permitted directories rather than a blocklist of disallowed patterns | Section 3.5 |
 | Never pass user-supplied paths directly to file operations | Section 3.5 |
 

@@ -9,4 +9,11 @@ RSpec.shared_context "with a temporary root" do
 
   before { Dir.mkdir(root) }
   after { FileUtils.remove_entry(workspace) }
+
+  def write_file(*segments)
+    File.join(workspace, *segments).tap do |path|
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, "content")
+    end
+  end
 end
