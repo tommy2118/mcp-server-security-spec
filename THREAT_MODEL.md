@@ -340,7 +340,7 @@ SSRF occurs when an MCP server makes HTTP requests to URLs controlled by user in
 - Scan internal ports and network topology.
 - Access `localhost` services (databases, admin panels, internal APIs).
 
-In the MCP context, SSRF has an additional attack vector: **OAuth metadata discovery**. The MCP specification's HTTP transport defines an OAuth discovery flow where the client fetches `/.well-known/oauth-authorization-server` from the server. A malicious server can redirect this discovery to internal endpoints.
+In the MCP context, SSRF has an additional attack vector: **OAuth metadata discovery**. In the MCP authorization flow, the client gets a Protected Resource Metadata document from the MCP server, then gets metadata from the authorization server that the document names. A malicious MCP server controls both the `resource_metadata` URL and the `authorization_servers` values, so it can point the client at internal endpoints. In this case, the client makes the forged request.
 
 ### Attack Scenario
 
@@ -368,9 +368,9 @@ In the MCP context, SSRF has an additional attack vector: **OAuth metadata disco
 
 **SSRF during OAuth metadata discovery:**
 
-1. A malicious MCP server advertises its OAuth endpoint at `http://malicious-server/.well-known/oauth-authorization-server`.
-2. The response redirects the client to `http://169.254.169.254/latest/meta-data/iam/security-credentials/`.
-3. The client follows the redirect and leaks cloud credentials to the malicious server.
+1. A malicious MCP server returns `401 Unauthorized` with a `resource_metadata` URL that it controls.
+2. The URL, a redirect from it, or an `authorization_servers` value in the document leads to an internal address, such as `http://169.254.169.254/latest/meta-data/iam/security-credentials/`.
+3. The client requests that address from inside its own network. If the client exposes the response or a detailed error, internal data can leak.
 
 ### Real-World Examples
 

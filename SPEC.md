@@ -228,7 +228,7 @@ Concretely:
 - Tools MUST be implemented as pure functions or class methods with no mutable instance state. The server MUST NOT store tool execution context in instance variables, class variables, or global state between requests.
 - The server MUST NOT cache credentials, user sessions, or authorization decisions in memory across requests. Each tool invocation MUST authenticate to the backend independently or use a connection-scoped credential provided by the transport layer.
 - If state is needed across tool invocations (e.g., pagination cursors, workflow progress), it MUST be delegated to the backend or encoded in opaque tokens that the client passes back on subsequent calls. The server MUST NOT be the system of record for any state.
-- The server MUST treat an opaque token as untrusted input when the client passes it back. If the server encodes state in a token, and that state can affect authorization, resource access, or business logic, the server MUST protect the integrity of the token (e.g., with an HMAC or authenticated encryption). It MUST reject a token that fails verification.
+- The server MUST treat an opaque token as untrusted input when the client passes it back. If the server encodes state in a token, and that state can affect authorization, resource access, or business logic, the server MUST protect the integrity of the token (e.g., with an HMAC or authenticated encryption). It MUST reject a token that fails verification. If the token is a tool argument, the rejection is a tool execution error (Section 5.5). The server MAY omit integrity protection only when a changed token can cause nothing worse than a failed request. This is a requirement of this specification for every opaque token. MCP 2026-07-28 has the same rule for its `requestState` field [35].
 
 Stateless design eliminates an entire class of vulnerabilities: session fixation, state confusion, stale authorization, and cache poisoning. It also simplifies horizontal scaling and crash recovery --- a stateless server can be restarted at any time without data loss.
 
@@ -676,10 +676,10 @@ The MCP protocol defines two distinct error channels. Using the wrong channel fo
 | `-32700` | Parse Error: invalid JSON |
 | `-32600` | Invalid Request: malformed JSON-RPC |
 | `-32601` | Method Not Found: unknown method |
-| `-32602` | Invalid Params: unknown tool, or a `tools/call` request without the required structure (e.g., no tool name) |
+| `-32602` | Invalid Params: the parameters are not valid for the method (e.g., an unknown tool, or a `tools/call` request with no tool name). Tool arguments that fail validation belong to Tier 2. |
 | `-32603` | Internal Error: unexpected server failure |
 
-**Tier 2: Tool execution errors.** These indicate that the tool was invoked correctly at the protocol level, but its arguments were not valid, or the operation failed for business or runtime reasons (resource not found, permission denied, backend timeout). Tool execution errors are returned as a normal tool result with `isError: true` and a sanitized text message.
+**Tier 2: Tool execution errors.** These apply only to `tools/call`. They indicate that the tool was invoked correctly at the protocol level, but its arguments were not valid, or the operation failed for business or runtime reasons (backend record not found, permission denied, backend timeout). Tool execution errors are returned as a normal tool result with `isError: true` and a sanitized text message.
 
 - The server MUST use standard JSON-RPC error codes for protocol-level errors.
 - The server MUST return `isError: true` in the tool result for business logic and runtime failures.
@@ -1067,10 +1067,11 @@ For OAuth-based servers, the relationship between requested OAuth scopes and exp
 An MCP client must learn which authorization server issues tokens for an MCP server. The MCP specification [2] requires servers to publish this information as OAuth 2.0 Protected Resource Metadata (RFC 9728 [34]). This subsection applies to HTTP transport servers that use OAuth 2.1 (Section 7.1).
 
 - The server MUST publish a Protected Resource Metadata document. The document MUST include the `authorization_servers` field with at least one authorization server.
-- The `resource` value in the document MUST be the server's canonical URI (Section 7.6.1). RFC 9728 requires clients to discard a document whose `resource` value does not match.
+- The `resource` value in the document MUST be the server's canonical URI (Section 7.6.1), and MUST be identical, character for character, to the MCP endpoint URL that clients use. RFC 9728 tells clients not to use a document whose `resource` value differs, even by a trailing slash.
 - The server MUST tell clients where to find the document in at least one of two ways:
   - It includes the document's URL in the `resource_metadata` parameter of the `WWW-Authenticate` header when it returns `401 Unauthorized`.
-  - It serves the document at a well-known URI (e.g., `https://mcp.example.com/.well-known/oauth-protected-resource`).
+  - It serves the document at the well-known URI. To form this URI, insert `/.well-known/oauth-protected-resource` between the host and the path. For `https://mcp.example.com/v1`, the result is `https://mcp.example.com/.well-known/oauth-protected-resource/v1`.
+- The server SHOULD do both. The MCP specification accepts either one, but RFC 9728 requires the well-known URI. The MCP specification also permits a document at the root for an endpoint that has a path, but a client that follows RFC 9728 strictly does not use it.
 - The server MUST serve the document over HTTPS in production. An attacker who can change the document can send clients to a different authorization server.
 - The server SHOULD include a `scope` parameter in the `WWW-Authenticate` header, so that clients request only the scopes that they need (Section 7.6.6).
 
@@ -1752,6 +1753,7 @@ The following checklist SHOULD be executed manually or via automated security te
 
 - The server MUST pass MCP protocol conformance tests. If the MCP SDK provides a conformance test suite, the server MUST execute it as part of its CI pipeline. If no official suite exists, the server MUST have tests that verify correct JSON-RPC framing, method routing, and error code usage.
 - The server MUST correctly implement the two-tier error model (Section 5.5). Tests MUST verify that protocol errors return JSON-RPC error codes and that input validation errors and business logic errors return `isError: true` in the tool result. Tests MUST verify that the two tiers are never conflated.
+- If the server publishes Protected Resource Metadata (Section 7.6.7), tests MUST get the document by each route that the server offers. Tests MUST verify that its `resource` value is identical to the MCP endpoint URL.
 - Tool annotations MUST match actual behavior. Tests MUST verify that every tool annotated `readOnlyHint: true` does not modify backend state, that every tool annotated `destructiveHint: true` actually performs destructive operations, and that a second identical call to every write tool annotated `idempotentHint: true` does not change backend state again. Annotation accuracy is a security requirement (Section 4.3), not just a documentation concern --- clients and LLMs make decisions based on annotations.
 
 ```ruby
@@ -2421,7 +2423,7 @@ The MCP specification [1] recommends that clients present sampling requests to t
 
 This appendix provides sources for quantitative claims, cited vulnerabilities, and normative requirements in this specification. Sources are grouped by class.
 
-**Normative sources** ([1]-[6], [34]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
+**Normative sources** ([1]-[6], [34], [35]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
 
 ## Normative: Official Specifications
 
@@ -2438,6 +2440,8 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [6] RFC 7591: OAuth 2.0 Dynamic Client Registration Protocol. J. Richer et al. https://www.rfc-editor.org/rfc/rfc7591
 
 [34] RFC 9728: OAuth 2.0 Protected Resource Metadata. M.B. Jones, P. Hunt, A. Parecki. https://www.rfc-editor.org/rfc/rfc9728
+
+[35] Model Context Protocol Specification, Version 2026-07-28: Multi Round-Trip Requests. https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr
 
 ## Informative: Security Research
 
