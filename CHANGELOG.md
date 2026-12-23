@@ -11,7 +11,10 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 - Added RSpec examples that run the samples in SPEC.md 8.1, 9.2, and 15.4, and the mitigations in THREAT_MODEL.md sections 6 and 7, from the documents' own text
 - Added requirements to SPEC.md 7.3: check tool restrictions on every `tools/call` request, stop a denied call before its operation starts, and log it
 - Added the `denied` result status to SPEC.md 9.1, and the request ID to the authorization failure event
-- Added guidance to SPEC.md 4.3 for repeated calls to write tools that are not idempotent
+- Added guidance to SPEC.md 4.3 for repeated calls to tools that change backend state
+- Added a requirement to SPEC.md 15.4: a tool parameter must not be read as a command option unless the option is allowlisted
+- Added the `denied` audit outcome to SPEC.md 9.5
+- Added the matching items to CHECKLIST.md
 - Added tool authorization and repeated write tests to SPEC.md 12.1 and 12.5, and a tool authorization bypass item to 12.4
 - Added CoSAI / OASIS Workstream 4 MCP Security Taxonomy (approved January 8, 2026) as reference [22] in Appendix A, and added Asana tenant isolation and WordPress MCP privilege escalation incidents as real-world examples in THREAT_MODEL.md T10 (Confused Deputy) ([source](https://github.com/cosai-oasis/ws4-secure-design-agentic-systems/blob/main/model-context-protocol-security.md))
 - Added OWASP Top 10 for Agentic Applications 2026 as reference [19] in Appendix A ([source](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/))
@@ -21,15 +24,16 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Changed
 
-- Fixed the URL validation sample in SPEC.md 8.1. It accepted IPv6 loopback, IPv4-mapped metadata addresses, and any host that did not resolve. It now accepts only `https`, as Section 3.4 requires by default
+- Fixed the URL validation sample in SPEC.md 8.1. It accepted IPv6 loopback, IPv4-mapped metadata addresses, and any host that did not resolve. It now accepts only `https`, as Section 3.4 requires by default, and loads the libraries it uses
 - Added `100.100.100.200/32` to the blocked ranges in SPEC.md 8.1, to match the metadata endpoints in Section 3.4
 - Added `::/128` to the blocked ranges in SPEC.md 8.1. It is the IPv6 form of `0.0.0.0` and can reach loopback
 - Fixed the log sanitization sample in SPEC.md 9.2. It replaced ordinary values with `nil` and did not redact by key name. It now also redacts credentials inside nested hashes and lists
-- Fixed the path validation sample in SPEC.md 15.4. It accepted a sibling directory that shares the root's name prefix, and a symlink to an outside file that does not exist yet
-- Fixed the command execution sample in SPEC.md 15.4. It raised `NameError` on every call. It now runs in `allowed_root`, refuses options and outside paths, and no longer permits `git` and `find`, whose arguments can run other commands
+- Fixed the path validation sample in SPEC.md 15.4. It accepted a sibling directory that shares the root's name prefix, and a symlink to an outside file that does not exist yet. It now resolves the root and starts relative paths from it. It no longer expands `~`
+- Fixed the command execution sample in SPEC.md 15.4. It raised `NameError` on every call. It now loads `open3`, runs in `allowed_root`, refuses options and outside paths, and no longer permits `git` and `find`, whose arguments can run other commands
 - Fixed the path traversal mitigation in THREAT_MODEL.md T6. It accepted a sibling directory that shares the base directory's name prefix. The mitigation table now names this case
+- Changed the refusals in the path and command samples from `SecurityError` to `AccessDenied`, a `StandardError`, because a plain `rescue` does not catch `SecurityError`. A path that cannot be resolved is now refused without showing the server's path
 - Fixed the command injection mitigation in THREAT_MODEL.md section 7. `grep` read a pattern that starts with `-` as an option, so a caller could name a file to read patterns from. Removed the backtick option, which the mitigation table forbids, and added option handling to the table
-- Corrected the SPEC.md references in the THREAT_MODEL.md mitigation tables. Sections 7 and 8 cited Sections 3.6 and 3.7, which do not exist. They now cite Section 3.5
+- Replaced the references to SPEC.md Sections 3.6 and 3.7, which do not exist, in the THREAT_MODEL.md section 7 and 8 mitigation tables
 - Changed the `idempotentHint` definition in SPEC.md 4.3 from "produce the same result" to "no additional effect", to match the MCP specification
 
 ### Removed

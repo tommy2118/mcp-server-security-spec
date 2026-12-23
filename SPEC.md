@@ -513,10 +513,10 @@ The MCP specification [1] defines tool annotations that communicate behavioral m
 
 Annotations MUST accurately reflect the tool's actual behavior. A tool annotated `readOnlyHint: true` that modifies backend state is a security defect: the client may skip user confirmation for read-only tools, and the LLM may retry read-only tools more aggressively.
 
-A client or an LLM can repeat a call whose first attempt already succeeded, for example after a timeout. For a tool that changes backend state and is not idempotent:
+A client or an LLM can repeat a call whose first attempt already succeeded, for example after a timeout.
 
-- The server SHOULD prevent a repeated call from running twice. Examples are an idempotency key that the backend enforces, or a uniqueness constraint in the backend.
-- If the server cannot prevent it, the timeout error SHOULD state that the outcome is unknown and that the operation may have completed.
+- A tool that changes backend state SHOULD be idempotent, and is then annotated `idempotentHint: true`. A backend can provide this with a uniqueness constraint or an idempotency key. The key MUST be the same for the repeated call, so the server MUST NOT generate a new key for each call.
+- If such a tool is not idempotent, its timeout error SHOULD state that the outcome is unknown. The error SHOULD also tell the LLM to check the current state before it repeats the call.
 
 The following table classifies common tool categories by their annotations:
 
@@ -580,7 +580,7 @@ This phrasing works because it: (1) tells the LLM the failure is not due to bad 
 - [ ] Tool descriptions do not reference other tools by name (4.2)
 - [ ] Tool descriptions have been reviewed for embedded instruction patterns (4.2)
 - [ ] Every tool includes accurate `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` annotations (4.3)
-- [ ] Non-idempotent write tools prevent a repeated call from running twice, or their timeout errors state that the outcome is unknown (4.3)
+- [ ] Write tools are idempotent, or their timeout errors state that the outcome is unknown and to check the current state (4.3)
 - [ ] Parameters use precise types (`integer`, `boolean`, `enum`) rather than `string` for non-string values (4.4)
 - [ ] No tool accepts raw code, SQL, shell commands, or file paths unless that is its explicit purpose (4.4)
 - [ ] Sensitive values come from `server_context`, not tool parameters (4.4)
@@ -910,7 +910,7 @@ Not all tools carry the same risk. A tool that reads a course title is fundament
 - The server MAY implement a permission model that maps client identities to allowed tool sets. For stdio transport where the client identity is implicit, this MAY be implemented via environment-variable-driven configuration (e.g., `ENABLED_TOOL_CATEGORIES=read,create`).
 - Each tool's authorization requirements SHOULD be documented. At minimum, document whether the tool is read-only, creates data, modifies data, or deletes data.
 - When the server restricts which tools a client can call, it MUST check every `tools/call` request before the tool's operation starts. Omitting a tool from `tools/list` is not sufficient, because a client can call a tool by name without listing it.
-- A denied call MUST NOT read or change the data that the tool operates on. The server MUST return an error and MUST log the call with the status `denied` (Section 9.1).
+- When the server denies a call, it MUST NOT start the tool's operation. It MUST return a tool result with `isError: true` (Section 5.5) and MUST log the call with the status `denied` (Section 9.1). A request that the HTTP transport refuses follows Section 7.1 instead.
 
 **Example tool classification:**
 
@@ -1115,6 +1115,10 @@ In MCP servers, SSRF risk arises when tool parameters contain URLs or hostnames 
 **Reference pattern --- URL validation:**
 
 ```ruby
+require "ipaddr"
+require "resolv"
+require "uri"
+
 module MyMcp
   module UrlValidation
     BLOCKED_RANGES = [
@@ -1345,11 +1349,11 @@ The MCP specification [1] allows servers to send log messages to the client via 
 
 An audit trail differs from application logs. Application logs aid debugging and monitoring. Audit trails provide a tamper-evident record of security-relevant actions for compliance, incident investigation, and forensic analysis.
 
-- All destructive operations (delete, archive, state transitions, permission changes) MUST produce audit entries. A destructive tool invocation without an audit entry is unaccountable.
+- All destructive operations (delete, archive, state transitions, permission changes) MUST produce audit entries. A destructive tool invocation without an audit entry is unaccountable. A denied destructive call SHOULD also produce an audit entry, with the outcome `denied`.
 - Audit entries MUST be immutable. Once written, an audit entry MUST NOT be modifiable or deletable by the application. This typically means append-only storage: a write-only log stream, an append-only database table, or an external audit service.
 - Audit log retention SHOULD be configurable. RECOMMENDED: 90 days minimum. Regulatory requirements may mandate longer retention (e.g., FERPA for education records, which is relevant to the education domain).
 - Audit logs SHOULD be stored separately from application logs. Application logs may be rotated, truncated, or purged for operational reasons. Audit logs MUST NOT be subject to the same lifecycle. Separate storage also enables separate access controls --- application logs may be accessible to the engineering team, while audit logs may require additional authorization.
-- Each audit entry MUST contain: timestamp, actor (client identifier and, when available, end-user identity), action (tool name and operation type), target (resource identifier), outcome (success or failure), and the request ID for correlation with application logs.
+- Each audit entry MUST contain: timestamp, actor (client identifier and, when available, end-user identity), action (tool name and operation type), target (resource identifier), outcome (`success`, `failure`, or `denied`), and the request ID for correlation with application logs.
 
 **RECOMMENDED audit entry format:**
 
@@ -1612,8 +1616,8 @@ The following table defines the categories of security tests, what they verify, 
 | **Input validation** | Every tool rejects malformed, oversized, and malicious inputs per Section 3 | Every PR |
 | **Output sanitization** | Error messages and tool outputs do not leak internal details per Section 5 | Every PR |
 | **Rate limiting** | Per-tool, per-client, and global limits trigger correctly; error messages discourage retry | Every PR |
-| **Tool authorization** | When the server restricts tools, a client without permission cannot run a restricted tool, including one omitted from its `tools/list`. Tests verify that the server returns an error, that backend state is unchanged, and that the log entry for the request ID has the status `denied` (Sections 7.3 and 9.1) | Every PR |
-| **Repeated writes** | A write that is sent twice, including after a timeout, changes backend state once. This applies to write tools that are annotated `idempotentHint: true` or that prevent duplicates (Section 4.3) | Every PR |
+| **Tool authorization** | When the server restricts tools, a client without permission cannot run a restricted tool, including one omitted from its `tools/list`. Tests verify that the server returns `isError: true`, that the operation did not start, that backend state is unchanged, and that the log entry for the request ID has the status `denied` (Sections 7.3 and 9.1) | Every PR |
+| **Repeated writes** | A write that is sent twice, including after a timeout, changes backend state once. This applies to write tools that are annotated `idempotentHint: true` (Section 4.3) | Every PR |
 | **Credential handling** | No credentials in logs, source code, error messages, or tool outputs | Every PR |
 | **Schema conformance** | Every tool's `input_schema` rejects `additionalProperties`, enforces `required` fields, validates types | Every PR |
 | **Tool description hygiene** | No tool descriptions contain behavioral directives, cross-tool references, or instruction patterns | Every PR |
@@ -2112,19 +2116,26 @@ A filesystem/CLI/code-execution server accesses the local filesystem, executes s
 
 ```ruby
 # Reference pattern --- path canonicalization and validation
-# allowed_root is configuration: pass an absolute path with its own symlinks already resolved
+# A refusal is a StandardError, so a plain rescue in a tool catches it
+AccessDenied = Class.new(StandardError)
+
 def validate_path!(user_path, allowed_root:)
-  # 1. Expand to absolute path (resolves ~, relative paths)
-  expanded = File.expand_path(user_path)
+  # 1. Resolve symlinks in the configured root
+  root = File.realpath(allowed_root)
 
-  # 2. Resolve symlinks to get the real path. The last component may not exist yet, so
-  #    this covers new files, and it follows a symlink whose target does not exist
-  canonical = File.realdirpath(expanded)
+  # 2. Resolve the path from the root, symlinks included. The last component may not exist
+  #    yet, so this covers new files, and it follows a symlink whose target does not exist
+  canonical = begin
+    File.realdirpath(user_path, root)
+  rescue SystemCallError
+    nil
+  end
 
-  # 3. Verify the canonical path is the allowed root or inside it. The trailing slashes
-  #    keep /data from matching /data-secret
-  unless "#{canonical}/".start_with?("#{allowed_root}/")
-    raise SecurityError, "Access denied: path outside allowed directory"
+  # 3. Verify the canonical path is the root or inside it. The trailing slashes keep /data
+  #    from matching /data-secret. One message covers every cause, because a separate
+  #    message would show which paths exist outside the root
+  unless canonical && "#{canonical}/".start_with?("#{root}/")
+    raise AccessDenied, "Access denied: path is outside the allowed directory or cannot be resolved"
   end
 
   canonical
@@ -2134,22 +2145,27 @@ end
 **TOCTOU warning:** Path canonicalization and the subsequent filesystem operation are not atomic. On write paths, an attacker with filesystem access can create a symlink between the validation check and the file write (a time-of-check-to-time-of-use race). For write operations in multi-tenant or hostile environments, consider opening the file with `O_NOFOLLOW` or performing the operation in a chroot/namespace where symlink targets outside the root are unreachable.
 
 - Command execution MUST use parameterized interfaces (e.g., `Process.spawn` with array arguments), NEVER shell interpolation. The server MUST maintain an allowlist of permitted commands.
+- The server MUST validate the arguments of each permitted command. A tool parameter MUST NOT be read as a command option unless the server allowlists that option. An allowlist of commands is not sufficient, because an option can make a permitted command run another command or read another file.
 
 ```ruby
 # Reference pattern --- parameterized execution, no shell interpolation
+# Uses AccessDenied and validate_path! from the path validation pattern in this section
+require "open3"
+
 # git and find are absent because their arguments can run other commands
 # (git -c alias.x='!cmd', find -exec). Such a command needs its own argument rules
 ALLOWED_COMMANDS = %w[ls].freeze
 
 def execute_command(command, *args, allowed_root:)
   unless ALLOWED_COMMANDS.include?(command)
-    raise SecurityError, "Command not permitted: #{command}"
+    raise AccessDenied, "Command not permitted: #{command}"
   end
 
   # Every argument is a path inside the root. Options are refused
   args.each do |arg|
-    inside_root = "#{File.realdirpath(arg, allowed_root)}/".start_with?("#{allowed_root}/")
-    raise SecurityError, "Argument not permitted: #{arg}" if arg.start_with?("-") || !inside_root
+    raise AccessDenied, "Option not permitted: #{arg}" if arg.start_with?("-")
+
+    validate_path!(arg, allowed_root: allowed_root)
   end
 
   # Array form of spawn bypasses the shell entirely
@@ -2215,6 +2231,7 @@ The following table maps specification requirements to server profiles. Use this
 - [ ] For Stateful Auth profile: Token revocation is implemented for both user and admin (15.3)
 - [ ] For Filesystem / CLI profile: The server runs in a sandbox (15.4)
 - [ ] For Filesystem / CLI profile: Filesystem access is restricted to configured root directories with path canonicalization (15.4)
+- [ ] For Filesystem / CLI profile: Tool parameters cannot be read as command options, except allowlisted options (15.4)
 - [ ] For Filesystem / CLI profile: Command execution uses parameterized interfaces with a command allowlist (15.4)
 - [ ] For Filesystem / CLI profile: Code execution runs in an isolated environment with resource limits (15.4)
 - [ ] For Filesystem / CLI profile: Executed code does not run with server-level privileges (15.4)

@@ -445,13 +445,19 @@ Variants include:
 **Proper mitigation in Ruby:**
 
 ```ruby
+AccessDenied = Class.new(StandardError)
+
 def call(file_path:)
   base_dir = File.realpath("/projects")
-  full_path = File.realpath(File.join(base_dir, file_path))
+  full_path = begin
+    File.realpath(File.join(base_dir, file_path))
+  rescue SystemCallError
+    nil
+  end
 
   # The trailing slashes keep /projects from matching /projects-secret
-  unless "#{full_path}/".start_with?("#{base_dir}/")
-    raise SecurityError, "Path traversal detected"
+  unless full_path && "#{full_path}/".start_with?("#{base_dir}/")
+    raise AccessDenied, "Access denied: path is outside the allowed directory or cannot be resolved"
   end
 
   { content: File.read(full_path) }
@@ -548,7 +554,7 @@ end
 | Mitigation | SPEC.md Reference |
 |---|---|
 | Never pass tool parameters to `system()`, `exec()`, backticks, or `%x{}` | Section 3.5 |
-| If shell execution is unavoidable, use `Open3.capture2` or `Process.spawn` with array arguments (bypasses the shell) | Section 3.5 |
+| If shell execution is unavoidable, use `Open3.capture2` or `Process.spawn` with array arguments (bypasses the shell) | Section 15.4 |
 | Apply `Shellwords.escape` as a defense-in-depth measure when shell invocation cannot be avoided | Section 3.5 |
 | Keep tool parameters from being read as command options. Pass them after the flag that takes a value (`grep -e`) or after `--`, or refuse values that start with `-` | Section 15.4 |
 | Audit all tool implementations for shell invocation patterns | Section 3.5 |

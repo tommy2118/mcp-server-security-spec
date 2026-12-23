@@ -28,6 +28,12 @@ RSpec.describe "SPEC.md 8.1 safe_url?" do
 
   {
     "IPv4 loopback" => "https://127.0.0.1/",
+    "the 10.0.0.0/8 private range" => "https://10.0.0.1/",
+    "the 172.16.0.0/12 private range" => "https://172.16.0.1/",
+    "the 192.168.0.0/16 private range" => "https://192.168.0.1/",
+    "the 0.0.0.0/8 range" => "https://0.0.0.0/",
+    "an IPv6 unique local address" => "https://[fd00::1]/",
+    "an IPv6 link-local address" => "https://[fe80::1]/",
     "IPv6 loopback" => "https://[::1]/",
     "the unspecified IPv6 address, which can reach loopback" => "https://[::]/",
     "loopback written as one decimal number" => "https://2130706433/",
