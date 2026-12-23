@@ -228,6 +228,7 @@ Concretely:
 - Tools MUST be implemented as pure functions or class methods with no mutable instance state. The server MUST NOT store tool execution context in instance variables, class variables, or global state between requests.
 - The server MUST NOT cache credentials, user sessions, or authorization decisions in memory across requests. Each tool invocation MUST authenticate to the backend independently or use a connection-scoped credential provided by the transport layer.
 - If state is needed across tool invocations (e.g., pagination cursors, workflow progress), it MUST be delegated to the backend or encoded in opaque tokens that the client passes back on subsequent calls. The server MUST NOT be the system of record for any state.
+- The server MUST treat an opaque token as untrusted input when the client passes it back. If the server encodes state in a token, and that state can affect authorization, resource access, or business logic, the server MUST protect the integrity of the token (e.g., with an HMAC or authenticated encryption). It MUST reject a token that fails verification.
 
 Stateless design eliminates an entire class of vulnerabilities: session fixation, state confusion, stale authorization, and cache poisoning. It also simplifies horizontal scaling and crash recovery --- a stateless server can be restarted at any time without data loss.
 
@@ -342,6 +343,7 @@ Least privilege limits the blast radius of every threat in the catalog. If the s
 - [ ] The server implements the thin adapter pattern: no business logic, no domain validation, protocol translation only (2.1)
 - [ ] All tools are stateless --- class methods or pure functions with no mutable instance state (2.2)
 - [ ] No credentials, sessions, or authorization decisions are cached in server memory (2.2)
+- [ ] State that the server encodes in opaque tokens is integrity-protected when it can affect authorization, resource access, or business logic, and tokens that fail verification are rejected (2.2)
 - [ ] The server uses a single outbound integration mechanism, or multiple mechanisms are independently validated and audited (2.3)
 - [ ] The server does not directly access databases, execute shell commands, or access the filesystem unless that is its documented purpose (2.3)
 - [ ] All five defense-in-depth layers are identified and assigned owners (2.4)
@@ -674,13 +676,14 @@ The MCP protocol defines two distinct error channels. Using the wrong channel fo
 | `-32700` | Parse Error: invalid JSON |
 | `-32600` | Invalid Request: malformed JSON-RPC |
 | `-32601` | Method Not Found: unknown method |
-| `-32602` | Invalid Params: schema validation failure |
+| `-32602` | Invalid Params: unknown tool, or a `tools/call` request without the required structure (e.g., no tool name) |
 | `-32603` | Internal Error: unexpected server failure |
 
-**Tier 2: Tool execution errors.** These indicate that the tool was invoked correctly at the protocol level, but the operation failed for business or runtime reasons (resource not found, permission denied, backend timeout). Tool execution errors are returned as a normal tool result with `isError: true` and a sanitized text message.
+**Tier 2: Tool execution errors.** These indicate that the tool was invoked correctly at the protocol level, but its arguments were not valid, or the operation failed for business or runtime reasons (resource not found, permission denied, backend timeout). Tool execution errors are returned as a normal tool result with `isError: true` and a sanitized text message.
 
 - The server MUST use standard JSON-RPC error codes for protocol-level errors.
 - The server MUST return `isError: true` in the tool result for business logic and runtime failures.
+- The server MUST return `isError: true` in the tool result when a tool's arguments fail its `input_schema` (Section 3.1) or server-side validation (Section 3.2). The MCP specification [1] classifies input validation errors as tool execution errors, so that the LLM can correct the arguments. The message SHOULD name the parameter and the rule that it did not meet.
 - The server MUST NOT use protocol errors for business failures. A "course not found" response is a tool execution error (`isError: true`), not a JSON-RPC `-32602 Invalid Params`. Using protocol errors for business failures confuses the client, may trigger client-level retry logic, and conflates "the server is broken" with "the operation did not succeed."
 - Both tiers MUST be sanitized equally. Protocol errors and tool errors both enter the LLM context. The sanitization requirements of Section 5.1 apply to all error messages regardless of which tier they belong to.
 
@@ -702,6 +705,7 @@ The MCP protocol defines two distinct error channels. Using the wrong channel fo
 - [ ] IDs and metadata are preferred over raw user-generated text where possible (5.4)
 - [ ] Protocol errors use standard JSON-RPC codes (5.5)
 - [ ] Business logic failures use `isError: true`, not JSON-RPC error codes (5.5)
+- [ ] Input validation failures use `isError: true`, not `-32602` (5.5)
 - [ ] Both protocol errors and tool errors are sanitized (5.5)
 
 # Part III: Transport, Authentication, and Network Security
@@ -973,7 +977,7 @@ The following table consolidates credential management requirements from this se
 
 ### 7.6 Authorization Hardening
 
-Sections 7.1--7.5 cover baseline authentication and authorization. This section addresses advanced OAuth requirements that the MCP specification (2025-11-25) [1] [2] now mandates for HTTP transport servers. These requirements prevent token confusion, cross-server token reuse, and proxy-based confused deputy attacks. Stdio transport servers using API keys for backend authentication MAY skip 7.6.1--7.6.4 but MUST comply with 7.6.5 if they connect to third-party services.
+Sections 7.1--7.5 cover baseline authentication and authorization. This section addresses advanced OAuth requirements that the MCP specification (2025-11-25) [1] [2] now mandates for HTTP transport servers. These requirements prevent token confusion, cross-server token reuse, and proxy-based confused deputy attacks. Stdio transport servers using API keys for backend authentication MAY skip 7.6.1--7.6.4 and 7.6.7 but MUST comply with 7.6.5 if they connect to third-party services.
 
 **7.6.1 Token Audience Validation**
 
@@ -1058,6 +1062,18 @@ For OAuth-based servers, the relationship between requested OAuth scopes and exp
 - Scope-to-capability mismatches SHOULD fail security review (Section 12). If a server requests write scopes, it MUST expose tools that justify those scopes.
 - Servers SHOULD request the minimum scopes necessary for their advertised tools (scope minimization). Start with read-only scopes and elevate incrementally via OAuth `WWW-Authenticate` challenges if the user invokes a tool that requires broader access.
 
+**7.6.7 Protected Resource Metadata (RFC 9728)** [34]
+
+An MCP client must learn which authorization server issues tokens for an MCP server. The MCP specification [2] requires servers to publish this information as OAuth 2.0 Protected Resource Metadata (RFC 9728 [34]). This subsection applies to HTTP transport servers that use OAuth 2.1 (Section 7.1).
+
+- The server MUST publish a Protected Resource Metadata document. The document MUST include the `authorization_servers` field with at least one authorization server.
+- The `resource` value in the document MUST be the server's canonical URI (Section 7.6.1). RFC 9728 requires clients to discard a document whose `resource` value does not match.
+- The server MUST tell clients where to find the document in at least one of two ways:
+  - It includes the document's URL in the `resource_metadata` parameter of the `WWW-Authenticate` header when it returns `401 Unauthorized`.
+  - It serves the document at a well-known URI (e.g., `https://mcp.example.com/.well-known/oauth-protected-resource`).
+- The server MUST serve the document over HTTPS in production. An attacker who can change the document can send clients to a different authorization server.
+- The server SHOULD include a `scope` parameter in the `WWW-Authenticate` header, so that clients request only the scopes that they need (Section 7.6.6).
+
 #### Section 7 Checklist
 
 - [ ] Stdio transport: credentials are passed via environment variables (7.1)
@@ -1095,6 +1111,8 @@ For OAuth-based servers, the relationship between requested OAuth scopes and exp
 - [ ] OAuth scopes are documented and mapped to specific tool capabilities (7.6.6)
 - [ ] Destructive/admin scopes correspond to explicitly exposed destructive/admin tools (7.6.6)
 - [ ] No scope-to-capability mismatches exist (7.6.6)
+- [ ] HTTP transport with OAuth: a Protected Resource Metadata document (RFC 9728 [34]) names at least one authorization server and the server's canonical URI (7.6.7)
+- [ ] HTTP transport with OAuth: clients can find the document through the `WWW-Authenticate` header or a well-known URI (7.6.7)
 
 ---
 
@@ -1707,7 +1725,7 @@ Fuzzing tests the server's resilience to unexpected, malformed, and adversarial 
   - **Injection payloads**: SQL injection strings, shell metacharacters, path traversal sequences, JavaScript/HTML tags, GraphQL query fragments, ERB template syntax
   - **Type confusion**: strings where integers are expected, arrays where objects are expected, null where required values are expected, booleans where strings are expected
 
-- The server MUST handle all fuzzing inputs gracefully. "Gracefully" means: the server returns an appropriate error response (schema validation error or sanitized tool error) and continues to function. It MUST NOT crash, hang, leak memory, disclose stack traces, or enter an unrecoverable state.
+- The server MUST handle all fuzzing inputs gracefully. "Gracefully" means: the server returns an appropriate error response (a protocol error for a malformed request, or a sanitized tool error; see Section 5.5) and continues to function. It MUST NOT crash, hang, leak memory, disclose stack traces, or enter an unrecoverable state.
 - Fuzzing results SHOULD be tracked over time to identify regressions.
 
 ### 12.4 Penetration Testing Checklist
@@ -1733,7 +1751,7 @@ The following checklist SHOULD be executed manually or via automated security te
 ### 12.5 Conformance Testing
 
 - The server MUST pass MCP protocol conformance tests. If the MCP SDK provides a conformance test suite, the server MUST execute it as part of its CI pipeline. If no official suite exists, the server MUST have tests that verify correct JSON-RPC framing, method routing, and error code usage.
-- The server MUST correctly implement the two-tier error model (Section 5.5). Tests MUST verify that protocol errors return JSON-RPC error codes and that business logic errors return `isError: true` in the tool result. Tests MUST verify that the two tiers are never conflated.
+- The server MUST correctly implement the two-tier error model (Section 5.5). Tests MUST verify that protocol errors return JSON-RPC error codes and that input validation errors and business logic errors return `isError: true` in the tool result. Tests MUST verify that the two tiers are never conflated.
 - Tool annotations MUST match actual behavior. Tests MUST verify that every tool annotated `readOnlyHint: true` does not modify backend state, that every tool annotated `destructiveHint: true` actually performs destructive operations, and that a second identical call to every write tool annotated `idempotentHint: true` does not change backend state again. Annotation accuracy is a security requirement (Section 4.3), not just a documentation concern --- clients and LLMs make decisions based on annotations.
 
 ```ruby
@@ -2051,7 +2069,7 @@ The thin adapter is the spec's primary target and the lowest-risk profile. It is
 **Requirements:**
 
 - All Sections 1--14 apply as written. No modifications, no relaxations.
-- Section 7.6 (Authorization Hardening) applies only if the server uses HTTP transport. Stdio-only thin adapters MAY skip 7.6.1--7.6.4.
+- Section 7.6 (Authorization Hardening) applies only if the server uses HTTP transport. Stdio-only thin adapters MAY skip 7.6.1--7.6.4 and 7.6.7.
 - This is the reference architecture for the entire specification. When a requirement says "the server MUST..." without qualification, it means a thin adapter MUST.
 
 **Example:** A server that receives `acme_search_courses(query: "boating")`, translates it to a GraphQL query, and returns the formatted result. The attack surface is bounded by the set of backend operations the server knows how to invoke.
@@ -2072,6 +2090,7 @@ A remote HTTP server is an MCP server accessible over HTTP, potentially acting a
   - Token passthrough prohibition (7.6.3)
   - Consent-cookie defense (7.6.4) if the server proxies authorization requests to a third-party authorization server
   - Third-party authorization boundaries (7.6.5) if the server connects to third-party services
+  - Protected resource metadata (7.6.7) if the server uses OAuth 2.1
 - The server MUST validate the `Origin` header on all incoming HTTP requests. This is stated in Section 6.2 but elevated to a profile-level requirement here because Origin validation is the primary defense against DNS rebinding attacks on HTTP MCP servers.
 - The server MUST implement session management with cryptographic session IDs per Section 6.2.
 - The server SHOULD implement request rate limiting at the transport layer (HTTP request rate) in addition to per-tool rate limiting from Section 4.6. Transport-layer rate limiting catches malformed requests, unauthenticated probes, and other traffic that never reaches tool execution.
@@ -2402,7 +2421,7 @@ The MCP specification [1] recommends that clients present sampling requests to t
 
 This appendix provides sources for quantitative claims, cited vulnerabilities, and normative requirements in this specification. Sources are grouped by class.
 
-**Normative sources** ([1]-[6]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
+**Normative sources** ([1]-[6], [34]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
 
 ## Normative: Official Specifications
 
@@ -2417,6 +2436,8 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [5] RFC 8707: Resource Indicators for OAuth 2.0. B. Campbell, J. Bradley, H. Tschofenig. https://www.rfc-editor.org/rfc/rfc8707
 
 [6] RFC 7591: OAuth 2.0 Dynamic Client Registration Protocol. J. Richer et al. https://www.rfc-editor.org/rfc/rfc7591
+
+[34] RFC 9728: OAuth 2.0 Protected Resource Metadata. M.B. Jones, P. Hunt, A. Parecki. https://www.rfc-editor.org/rfc/rfc9728
 
 ## Informative: Security Research
 

@@ -56,6 +56,7 @@ This matrix maps official MCP specification requirements to the MCP Server Secur
 | Token audience validation (MUST) | MCP Spec: Auth | 7.6.1 | Not Implemented (stdio) | Required for HTTP transport servers. Tokens must have `aud` claim matching server URI. |
 | Token passthrough prohibition (MUST NOT) | MCP Spec: Auth | 7.6.3 | Compliant | Thin adapters use own credentials to authenticate to backend. Client tokens are never forwarded. |
 | Resource indicators RFC 8707 | MCP Spec: Auth | 7.6.2 | N/A | Required for HTTP transport with OAuth. Not applicable to stdio transport with API key auth. |
+| Protected Resource Metadata RFC 9728 (MUST) | MCP Spec: Auth | 7.6.7 | N/A | Required for HTTP transport with OAuth. Not applicable to stdio transport with API key auth. |
 
 ---
 

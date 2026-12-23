@@ -59,6 +59,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] Error messages sanitized: no file paths, no SQL, no exception class names (SPEC 5.1)
 - [ ] Error messages truncated to 500 characters maximum (SPEC 5.1)
 - [ ] Business logic failures return `isError: true`, not JSON-RPC error codes (SPEC 5.5)
+- [ ] Input validation failures return `isError: true`, not `-32602` (SPEC 5.5)
 
 ---
 
@@ -95,6 +96,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] Single outbound integration mechanism, or multiple paths independently validated and audited (SPEC 2.3)
 - [ ] All tools are stateless: class methods or pure functions, no mutable instance state (SPEC 2.2)
 - [ ] No credentials, sessions, or authorization decisions cached in server memory (SPEC 2.2)
+- [ ] State encoded in opaque tokens is integrity-protected when it can affect authorization, resource access, or business logic (SPEC 2.2)
 
 **SSRF Protection (if any tool accepts URLs)**
 
@@ -125,6 +127,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] Consent cookies use __Host- prefix with Secure/HttpOnly/SameSite=Lax (7.6.4)
 - [ ] Third-party credentials do not transit through the MCP client (7.6.5)
 - [ ] User identity is verified for third-party auth flows (7.6.5)
+- [ ] Protected Resource Metadata (RFC 9728) is published and clients can find it, if the server uses OAuth (7.6.7)
 
 ---
 
