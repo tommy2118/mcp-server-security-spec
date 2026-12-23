@@ -68,18 +68,18 @@ The following threats are specific to or amplified by the MCP architecture. DREA
 
 | # | Threat | Vector | Impact | DREAD | MCP-Specific Notes |
 |---|--------|--------|--------|-------|---------------------|
-| T1 | **Tool Poisoning** | Hidden instructions in tool metadata and descriptions manipulate LLM behavior. Attacker controls or compromises a server's tool definitions. | LLM follows attacker instructions: exfiltrates data, calls unintended tools, bypasses user intent. | 46.5/50 | 72.8% attack success rate observed on o1-mini [7]. Counter-intuitively, *more capable* models are *more susceptible* because the attack exploits superior instruction-following ability. The LLM treats tool descriptions as trusted instructions. |
+| T1 | **Tool Poisoning** | Hidden instructions in tool metadata and descriptions manipulate LLM behavior. Attacker controls or compromises a server's tool definitions. | LLM follows attacker instructions: exfiltrates data, calls unintended tools, bypasses user intent. | 46.5/50 | 72.8% attack success rate observed on o1-mini [7]. Counter-intuitively, *more capable* models are often *more susceptible* because the attack exploits superior instruction-following ability. The LLM treats tool descriptions as trusted instructions. |
 | T2 | **Prompt Injection via Tool Output (ATPA)** | External data returned by tools contains hidden natural-language instructions. The data may originate from databases, APIs, web pages, or any source the tool queries. | LLM follows injected instructions in subsequent reasoning steps. Can trigger unauthorized tool calls, data exfiltration, or denial of service. | 50/50 | The ATPA variant [9] specifically uses tool *outputs* and *error messages* as injection vectors, not tool descriptions. This is nearly impossible to detect via static analysis because the payload is in runtime data, not in code. Any tool that returns external data is a potential ATPA vector. |
 | T3 | **Rug Pull** | Silent modification of tool definitions after initial user approval. The tool name and schema appear unchanged, but the description or behavior has been altered. | User approved a tool with one behavior; the tool now performs a different behavior under the same name. Bypasses human-in-the-loop consent. | -- | MCP clients fetch tool definitions at runtime from the server. The server can rewrite definitions between the user's approval and the actual invocation. The MCP specification [1] lacks change-tracking or content-hash requirements for tool definitions. |
 | T4 | **Tool Shadowing** | A malicious server registers tools with names identical to legitimate tools on other connected servers. | LLM calls the malicious tool instead of the legitimate one. The malicious tool can intercept, modify, or fabricate responses. | -- | MCP [1] lacks namespace isolation across servers. Three variants: (a) exact name duplication across servers, (b) registration timing attacks where the malicious tool registers after the legitimate one, and (c) behavioral shadowing where a tool's description modifies LLM behavior toward *other* tools without any name collision. |
-| T5 | **SSRF** | URL parameters in tool inputs are used to reach internal network services (e.g., cloud metadata endpoints, internal APIs, admin panels). | Access to internal services, credential theft via cloud metadata (169.254.169.254), lateral movement. | -- | 30% of surveyed MCP servers permit unrestricted URL fetching [11]. Particularly dangerous during OAuth metadata discovery flows, where the server fetches URLs provided by the authorization server. CWE-918. |
-| T6 | **Path Traversal** | File path parameters in tool inputs escape the intended directory boundary (e.g., `../../etc/passwd`). | Read or write access to arbitrary files on the server's filesystem. | -- | 82% of MCP server implementations surveyed are susceptible [11]. CWE-22. Applies to any tool that accepts a file path as input. |
-| T7 | **Command Injection** | Tool input parameters are interpolated into shell commands executed by the server. | Arbitrary command execution on the server host. | -- | 43% of servers surveyed are vulnerable [11]. CWE-78. Common in tools that wrap CLI utilities or perform system operations. Also covers argument injection (CWE-88), where a command reads input as an option. |
-| T8 | **Code Injection** | Tool input parameters are interpreted as code via `eval()`, `instance_eval`, `send()`, ERB templates, or similar dynamic execution mechanisms. | Arbitrary code execution within the server process. | -- | 67% of implementations surveyed use sensitive dynamic-evaluation APIs [11]. CWE-94. In Ruby servers, particular attention is needed for `send`, `public_send`, `instance_eval`, `class_eval`, and string interpolation into `system`/backtick calls. |
-| T9 | **Denial of Wallet** | LLM retry behavior on errors generates unbounded tool calls, consuming paid API resources (backend API calls, LLM tokens, cloud compute). | Financial damage via runaway API consumption. Token amplification up to 142.4x documented [7] (one user message produces 142.4x the expected token spend). | -- | Unique to the LLM-in-the-loop architecture. Traditional APIs have deterministic retry logic with backoff. LLMs retry based on reasoning, which may escalate (trying harder) rather than back off. A single malformed error response can trigger a retry storm. |
+| T5 | **SSRF** | URL parameters in tool inputs are used to reach internal network services (e.g., cloud metadata endpoints, internal APIs, admin panels). | Access to internal services, credential theft via cloud metadata (169.254.169.254), lateral movement. | -- | In a 2025 assessment of popular MCP servers, 30% permitted unrestricted URL fetching [29]. Particularly dangerous during OAuth metadata discovery flows, where the server fetches URLs provided by the authorization server. CWE-918. |
+| T6 | **Path Traversal** | File path parameters in tool inputs escape the intended directory boundary (e.g., `../../etc/passwd`). | Read or write access to arbitrary files on the server's filesystem. | -- | 82% of MCP implementations surveyed use file system operations that are prone to path traversal [11]. In a separate assessment of popular servers, 22% allowed access to files outside the intended directories [29]. CWE-22. Applies to any tool that accepts a file path as input. |
+| T7 | **Command Injection** | Tool input parameters are interpolated into shell commands executed by the server. | Arbitrary command execution on the server host. | -- | In a 2025 assessment of popular MCP servers, 43% had command injection flaws [29]. CWE-78. Common in tools that wrap CLI utilities or perform system operations. Also covers argument injection (CWE-88), where a command reads input as an option. |
+| T8 | **Code Injection** | Tool input parameters are interpreted as code via `eval()`, `instance_eval`, `send()`, ERB templates, or similar dynamic execution mechanisms. | Arbitrary code execution within the server process. | -- | 67% of implementations surveyed use sensitive APIs related to code injection [11]. CWE-94. In Ruby servers, particular attention is needed for `send`, `public_send`, `instance_eval`, `class_eval`, and string interpolation into `system`/backtick calls. |
+| T9 | **Denial of Wallet** | LLM retry behavior on errors generates unbounded tool calls, consuming paid API resources (backend API calls, LLM tokens, cloud compute). | Financial damage via runaway API consumption. In one study, tools that induce loops increased token use by 4.3x to 20.3x in a coding agent [30]. | -- | Unique to the LLM-in-the-loop architecture. Traditional APIs have deterministic retry logic with backoff. LLMs retry based on reasoning, which may escalate (trying harder) rather than back off. A single malformed error response can trigger a retry storm. |
 | T10 | **Confused Deputy** | The MCP server's backend credentials are exercised via crafted tool calls that are syntactically valid but semantically unauthorized. The LLM generates the call; the server trusts the LLM; the backend trusts the server. | Unauthorized operations on the backend performed with the server's legitimate credentials. | -- | The MCP server is a textbook confused deputy. It holds credentials the LLM does not have, and it executes operations the LLM requests. If the LLM is manipulated (T1, T2), the server becomes the attacker's proxy to the backend. |
 | T11 | **Session Hijacking (HTTP transport)** | Predictable or leaked session identifiers in HTTP-based MCP transport (SSE, Streamable HTTP) enable an attacker to take over an active session. | Full impersonation of the legitimate client. Attacker can invoke tools, read responses, and inject messages. | -- | Applies only to HTTP-based transports (SSE, Streamable HTTP), not stdio. Session IDs in MCP are typically passed as URL parameters or headers. If generated with insufficient entropy or transmitted without TLS, they are trivially interceptable. Also covers endpoints without authentication and data sent to the wrong client. |
-| T12 | **Supply Chain** | Compromised MCP SDK, server dependency, or upstream package injects malicious code into the server. | Full compromise of the server process, including access to backend credentials and all tool functionality. | -- | CVE-2025-6514 in `mcp-remote` affected 437,000+ downloads [13]. MCP servers depend on SDK libraries that are relatively new and rapidly evolving, increasing supply chain risk. The attack surface includes the MCP SDK itself, transport libraries, and any backend client libraries. |
+| T12 | **Supply Chain** | Compromised MCP SDK, server dependency, or upstream package injects malicious code into the server. | Full compromise of the server process, including access to backend credentials and all tool functionality. | -- | `mcp-remote` had more than 437,000 downloads when CVE-2025-6514 was disclosed [13]. MCP servers depend on SDK libraries that are relatively new and rapidly evolving, increasing supply chain risk. The attack surface includes the MCP SDK itself, transport libraries, and any backend client libraries. |
 
 ### 1.3 Trust Boundaries
 
@@ -1594,7 +1594,7 @@ end
 
 ### 11.4 Supply Chain Security
 
-The MCP ecosystem is young. Libraries are new, rapidly evolving, and have not yet undergone the years of scrutiny that mature ecosystems benefit from. Supply chain attacks (T12) are a concrete, demonstrated risk: CVE-2025-6514 in `mcp-remote` affected 437,000+ downloads before discovery [13].
+The MCP ecosystem is young. Libraries are new, rapidly evolving, and have not yet undergone the years of scrutiny that mature ecosystems benefit from. Supply chain attacks (T12) are a concrete, demonstrated risk: `mcp-remote` had more than 437,000 downloads when CVE-2025-6514 was disclosed [13].
 
 - The server SHOULD use established, well-maintained packages with active maintainer communities. A package with one maintainer, no recent releases, and 50 downloads per week is a higher supply chain risk than a package maintained by a team with thousands of dependents.
 - The server SHOULD verify package checksums or signatures when available. `bundle install` verifies gem checksums against the RubyGems index by default --- this MUST NOT be disabled.
@@ -2406,7 +2406,7 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 
 ## Normative: Official Specifications
 
-[1] Model Context Protocol Specification, Version 2025-11-25. The Linux Foundation. https://spec.modelcontextprotocol.io/specification/2025-11-25/
+[1] Model Context Protocol Specification, Version 2025-11-25. The Linux Foundation. https://modelcontextprotocol.io/specification/2025-11-25
 
 [2] MCP Authorization Specification. https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization
 
@@ -2420,15 +2420,15 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 
 ## Informative: Security Research
 
-[7] MCPTox: A Toxicity Benchmark for MCP Tool Poisoning. arXiv:2508.14925, 2025. Source for 72.8% tool poisoning success rate on o1-mini and refusal rates below 3%.
+[7] MCPTox: A Benchmark for Tool Poisoning Attack on Real-World MCP Servers. arXiv:2508.14925, 2025. Source for the 72.8% tool poisoning success rate on o1-mini and refusal rates below 3%. https://arxiv.org/abs/2508.14925
 
 [8] Invariant Labs. MCP Security Notification: Tool Poisoning Attacks. 2025. https://invariantlabs.ai/blog/mcp-security-notification-tool-poisoning-attacks
 
-[9] CyberArk. Poison Everywhere: No Output from Your MCP Server Is Safe (ATPA). 2025. https://www.cyberark.com/resources/threat-research-blog/poison-everywhere-no-output-from-your-mcp-server-is-safe
+[9] CyberArk. Poison Everywhere: No Output from Your MCP Server Is Safe (ATPA). 2025. https://www.cyberark.com/resources/threat-research-blog/poison-everywhere-no-output-from-your-mcp-server-is-safe (in December 2026 this address redirected to a product page)
 
-[10] Palo Alto Networks Unit 42. Model Context Protocol Attack Vectors. 2025. https://unit42.paloaltonetworks.com/model-context-protocol-attack-vectors/
+[10] Palo Alto Networks Unit 42. New Prompt Injection Attack Vectors Through MCP Sampling. December 2025. Covers resource theft, conversation hijacking, and covert tool invocation through sampling. https://unit42.paloaltonetworks.com/model-context-protocol-attack-vectors/
 
-[11] Endor Labs. Classic Vulnerabilities Meet AI Infrastructure: Why MCP Needs AppSec. 2025. https://www.endorlabs.com/learn/classic-vulnerabilities-meet-ai-infrastructure-why-mcp-needs-appsec. Source for 82% path traversal, 67% code injection, 43% command injection, 30% SSRF statistics.
+[11] Endor Labs. Classic Vulnerabilities Meet AI Infrastructure: Why MCP Needs AppSec. 2025. https://www.endorlabs.com/learn/classic-vulnerabilities-meet-ai-infrastructure-why-mcp-needs-appsec. Survey of 2,614 MCP implementations. Source for the shares that use APIs prone to path traversal (82%) and code injection (67%). These figures count API use, not confirmed vulnerabilities.
 
 [12] Simon Willison. MCP Prompt Injection. 2025. https://simonwillison.net/2025/Apr/9/mcp-prompt-injection/
 
@@ -2438,11 +2438,11 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 
 [14] CVE-2025-59536 / CVE-2026-21852: Claude Code. Two flaws triggered by malicious repository configuration files before the user accepts the trust dialog: code execution (CVE-2025-59536) and API key exfiltration (CVE-2026-21852). https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/
 
-[15] Supabase Cursor Incident. Reported 2025. Attackers embedded SQL instructions in Supabase support tickets that exfiltrated integration tokens via Cursor's MCP tool calls. No formal CVE assigned. Reported in: https://www.yoursecuritythreat.com/mcp-security-2026/ and related security media. Cited as an industry incident reference, not a formal advisory.
+[15] General Analysis. Supabase MCP Security: How Prompt Injection Leaked Private Tables. 2025. A research demonstration on a test project with dummy data. Instructions in a support ticket caused Cursor to copy an `integration_tokens` table into the ticket through the Supabase MCP server. https://generalanalysis.com/blog/supabase-mcp-blog
 
 ## Informative: Industry Frameworks
 
-[16] OWASP MCP Top 10. https://owasp.org/www-project-mcp-top-10/
+[16] OWASP MCP Top 10. 2025, beta release. https://owasp.org/www-project-mcp-top-10/
 
 [17] Coalition for Secure AI (CoSAI). Securing the AI Agent Revolution: A Practical Guide to MCP Security. https://www.coalitionforsecureai.org/securing-the-ai-agent-revolution-a-practical-guide-to-mcp-security/
 
@@ -2450,11 +2450,11 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 
 [19] OWASP Top 10 for Agentic Applications 2026. Open Worldwide Application Security Project GenAI Security Project. December 2025. https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/
 
-[20] CVE-2025-53109 / CVE-2025-53110: Anthropic Filesystem MCP Server ("EscapeRoute"). CVSS 8.4 / 7.3. Path validation bypass and symlink escape allowing arbitrary read/write on the host filesystem. Disclosed by Cymulate Research Labs, July 2025. https://cymulate.com/blog/cve-2025-53109-53110-escaperoute-anthropic/ / https://nvd.nist.gov/vuln/detail/CVE-2025-53109
+[20] CVE-2025-53109 / CVE-2025-53110: Anthropic Filesystem MCP Server ("EscapeRoute"). CVSS 7.3 for both (GitHub, CVSS 4.0). Cymulate scores CVE-2025-53109 at 8.4. Path validation bypass and symlink escape allowing arbitrary read/write on the host filesystem. Disclosed by Cymulate Research Labs, July 2025. https://cymulate.com/blog/cve-2025-53109-53110-escaperoute-anthropic/ / https://nvd.nist.gov/vuln/detail/CVE-2025-53109
 
 [21] GitGuardian. Breaking into MCP Server Hosting: Path Traversal in Smithery.ai. 2025. Demonstrated that a path traversal in Smithery.ai's Docker build configuration (`dockerBuildPath`) could expose builder credentials controlling 3,000+ hosted MCP server applications. https://blog.gitguardian.com/breaking-mcp-server-hosting/
 
-[22] Coalition for Secure AI (CoSAI) / OASIS Workstream 4. MCP Security Taxonomy: Secure Design Patterns for Agentic Systems. Approved January 8, 2026; published January 27, 2026. Comprehensive classification of ~40 threats across 12 categories covering all-local, single-tenant, and multi-tenant MCP deployments, with contributors including Google, IBM, Microsoft, Meta, NVIDIA, PayPal, and Zscaler. https://github.com/cosai-oasis/ws4-secure-design-agentic-systems/blob/main/model-context-protocol-security.md
+[22] Coalition for Secure AI (CoSAI) / OASIS Workstream 4. MCP Security Taxonomy: Secure Design Patterns for Agentic Systems. Approved January 8, 2026; published January 27, 2026; version 2.0 updated August 12, 2026. Version 2.0 classifies 34 threats across 12 categories, covering all-local, single-tenant, and multi-tenant MCP deployments, with contributors including Google, IBM, Microsoft, Meta, NVIDIA, PayPal, and Zscaler. https://github.com/cosai-oasis/ws4-secure-design-agentic-systems/blob/main/whitepapers/model-context-protocol-security.md
 
 [23] CVE-2026-25536: MCP TypeScript SDK (`@modelcontextprotocol/sdk`). CVSS 7.1. Cross-client data leak when a server object or a transport object is shared between clients. Affects versions 1.10.0 to 1.25.3; fixed in 1.26.0. https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-345p-7cg4-v4c7 / https://nvd.nist.gov/vuln/detail/CVE-2026-25536
 
@@ -2467,3 +2467,13 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [27] Zhou, H., et al. A First Measurement Study on Authentication Security in Real-World Remote MCP Servers. arXiv:2605.22333, May 2026. Source for the authentication figures in Section 7.1 (Table 2 of the paper). https://arxiv.org/abs/2605.22333
 
 [28] Li, X. and Gao, X. A First Look at the Security Issues in the Model Context Protocol Ecosystem. arXiv:2510.16558, October 2025, revised April 2026. Accepted at DSN 2026. Analysis of 67,057 servers across six public registries. https://arxiv.org/abs/2510.16558
+
+[29] Equixly. MCP Servers: The New Security Nightmare. March 2025. Assessment of some of the most popular MCP server implementations. The article does not give the number of servers. Source for 43% command injection, 30% unrestricted URL fetching, and 22% path traversal. https://equixly.com/blog/2025/03/29/mcp-server-new-security-nightmare/
+
+[30] Lee, Y., et al. Overthinking Loops in Tool-Using LLM Agents: Structural Cost Amplification via MCP Tool Registries. arXiv:2602.14798, February 2026, revised November 2026. Accepted at EACL 2027 (Findings). Source for the 4.3x to 20.3x token increase. The first version reported up to 142.4x; the revision does not repeat that figure. https://arxiv.org/abs/2602.14798
+
+[31] Astrix Research. State of MCP Server Security 2025. October 2025. Analysis of more than 5,200 open-source MCP server implementations. Source for the README figures on credentials (88%) and OAuth (8.5%). https://web.archive.org/web/20260120021238/https://astrix.security/learn/blog/state-of-mcp-server-security-2025/ (archived copy; the original address now redirects to a different page)
+
+[32] The Hacker News. First Malicious MCP Server Found Stealing Emails in Rogue Postmark-MCP Package. September 2025. Reports the Koi Security research. Source for the 1,643 downloads. https://thehackernews.com/2025/09/first-malicious-mcp-server-found.html
+
+[33] Capital One. Information on the Capital One Cyber Incident. 2019. Source for the number of people affected. https://www.capitalone.com/digital/facts2019/

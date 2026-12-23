@@ -8,11 +8,12 @@ The official MCP specification acknowledges that *"MCP itself cannot enforce the
 
 The MCP ecosystem has significant security gaps:
 
-- **72.8%** tool poisoning attack success rate (MCPTox benchmark)
-- **82%** of servers susceptible to path traversal
-- **43%** vulnerable to command injection
-- **30+** CVEs filed in January-February 2026 alone
-- **88%** of servers require credentials, but only **8.5%** use OAuth
+- **72.8%** tool poisoning success rate on the most susceptible model tested, o1-mini ([MCPTox](https://arxiv.org/abs/2508.14925))
+- **82%** of 2,614 MCP implementations use file operations that are prone to path traversal ([Endor Labs](https://www.endorlabs.com/learn/classic-vulnerabilities-meet-ai-infrastructure-why-mcp-needs-appsec))
+- **43%** of the popular servers in a 2025 assessment had command injection flaws ([Equixly](https://equixly.com/blog/2025/03/29/mcp-server-new-security-nightmare/))
+- **88%** of 5,200 open-source servers require credentials, but only **8.5%** use OAuth ([Astrix](https://web.archive.org/web/20260120021238/https://astrix.security/learn/blog/state-of-mcp-server-security-2025/))
+
+Appendix A of [SPEC.md](SPEC.md) lists these sources as [7], [11], [29], and [31].
 
 MCP servers sit between an LLM and backend systems with real authority. The LLM-in-the-loop creates attack surfaces that don't exist in traditional APIs: tool outputs become executable context, error messages become injection vectors, retry behavior becomes adversarial, and the confused deputy problem is the default operating mode.
 
