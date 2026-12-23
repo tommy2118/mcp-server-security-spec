@@ -1092,9 +1092,11 @@ In MCP servers, SSRF risk arises when tool parameters contain URLs or hostnames 
   - `192.168.0.0/16` (RFC 1918 private)
   - `169.254.0.0/16` (link-local, includes cloud metadata at `169.254.169.254`)
   - `::1/128` (IPv6 loopback)
+  - `::/128` (IPv6 unspecified address, which can reach loopback)
   - `fc00::/7` (IPv6 unique local)
   - `fe80::/10` (IPv6 link-local)
   - `0.0.0.0/8` (this network)
+  - `100.100.100.200/32` (Alibaba Cloud metadata, see Section 3.4)
 
 - The server MUST re-validate the resolved IP address after following HTTP redirects. An attacker can host an allowed URL that redirects to an internal IP address (DNS rebinding). The server MUST resolve and validate the IP at each redirect hop.
 - The server SHOULD use a dedicated HTTP client with a connection hook that performs IP validation before the TCP connection is established. This prevents time-of-check-to-time-of-use (TOCTOU) race conditions between DNS resolution and connection.
@@ -1113,18 +1115,24 @@ module MyMcp
       IPAddr.new("192.168.0.0/16"),
       IPAddr.new("169.254.0.0/16"),
       IPAddr.new("::1/128"),
+      IPAddr.new("::/128"),
       IPAddr.new("fc00::/7"),
       IPAddr.new("fe80::/10"),
-      IPAddr.new("0.0.0.0/8")
+      IPAddr.new("0.0.0.0/8"),
+      IPAddr.new("100.100.100.200/32")
     ].freeze
 
     def self.safe_url?(url)
       uri = URI.parse(url)
-      return false unless %w[http https].include?(uri.scheme)
+      return false unless uri.scheme == "https" && uri.hostname
 
-      addresses = Resolv.getaddresses(uri.host)
-      addresses.all? do |addr|
-        ip = IPAddr.new(addr)
+      # hostname removes the brackets from an IPv6 literal; host keeps them, and the lookup then finds nothing
+      addresses = Resolv.getaddresses(uri.hostname)
+
+      # [].all? is true, so a host with no addresses needs its own check
+      addresses.any? && addresses.all? do |addr|
+        # native turns an IPv4-mapped IPv6 address (::ffff:127.0.0.1) back into IPv4
+        ip = IPAddr.new(addr).native
         BLOCKED_RANGES.none? { |range| range.include?(ip) }
       end
     rescue URI::InvalidURIError, Resolv::ResolvError
@@ -1134,7 +1142,7 @@ module MyMcp
 end
 ```
 
-This module resolves the hostname, checks every resolved IP against the blocklist, and returns `false` for any blocked address. Tools that accept URLs MUST call this validation before making outbound requests.
+This module accepts only `https`, resolves the hostname, and checks every resolved IP against the blocklist. It returns `false` for any blocked address and for any host that does not resolve. It does not cover configured backend endpoints that use `http` (Section 3.4). Tools that accept URLs MUST call this validation before making outbound requests.
 
 ### 8.2 Outbound Request Restrictions
 
@@ -1266,14 +1274,19 @@ module MyMcp
     ].freeze
 
     def self.sanitize_params(params)
-      params.transform_values.with_index do |(key, value), _|
-        if SENSITIVE_KEYS.any? { |k| key.to_s.downcase.include?(k) }
-          "[REDACTED]"
-        elsif value.is_a?(String) && value.length > 200
-          "#{value[0..199]}[TRUNCATED]"
-        else
-          value
-        end
+      params.to_h { |key, value| [key, sensitive?(key) ? "[REDACTED]" : summarize(value)] }
+    end
+
+    def self.sensitive?(key)
+      SENSITIVE_KEYS.any? { |sensitive_key| key.to_s.downcase.include?(sensitive_key) }
+    end
+
+    def self.summarize(value)
+      case value
+      when Hash then sanitize_params(value)
+      when Array then value.map { |item| summarize(item) }
+      when String then value.length > 200 ? "#{value[0, 200]}[TRUNCATED]" : value
+      else value
       end
     end
   end
@@ -2085,27 +2098,22 @@ A filesystem/CLI/code-execution server accesses the local filesystem, executes s
 
 ```ruby
 # Reference pattern --- path canonicalization and validation
+# allowed_root is configuration: pass an absolute path with its own symlinks already resolved
 def validate_path!(user_path, allowed_root:)
   # 1. Expand to absolute path (resolves ~, relative paths)
   expanded = File.expand_path(user_path)
 
-  # 2. Resolve symlinks to get the real path
-  canonical = File.realpath(expanded)
+  # 2. Resolve symlinks to get the real path. The last component may not exist yet, so
+  #    this covers new files, and it follows a symlink whose target does not exist
+  canonical = File.realdirpath(expanded)
 
-  # 3. Verify the canonical path starts with the allowed root
-  unless canonical.start_with?(allowed_root)
+  # 3. Verify the canonical path is the allowed root or inside it. The trailing slashes
+  #    keep /data from matching /data-secret
+  unless "#{canonical}/".start_with?("#{allowed_root}/")
     raise SecurityError, "Access denied: path outside allowed directory"
   end
 
   canonical
-rescue Errno::ENOENT
-  # File does not exist --- validate the parent directory instead
-  parent = File.dirname(File.expand_path(user_path))
-  canonical_parent = File.realpath(parent)
-  unless canonical_parent.start_with?(allowed_root)
-    raise SecurityError, "Access denied: path outside allowed directory"
-  end
-  File.join(canonical_parent, File.basename(user_path))
 end
 ```
 
@@ -2114,16 +2122,24 @@ end
 - Command execution MUST use parameterized interfaces (e.g., `Process.spawn` with array arguments), NEVER shell interpolation. The server MUST maintain an allowlist of permitted commands.
 
 ```ruby
-# Correct: parameterized execution, no shell interpolation
-allowed_commands = %w[git ls find].freeze
+# Reference pattern --- parameterized execution, no shell interpolation
+# git and find are absent because their arguments can run other commands
+# (git -c alias.x='!cmd', find -exec). Such a command needs its own argument rules
+ALLOWED_COMMANDS = %w[ls].freeze
 
 def execute_command(command, *args, allowed_root:)
-  unless allowed_commands.include?(command)
+  unless ALLOWED_COMMANDS.include?(command)
     raise SecurityError, "Command not permitted: #{command}"
   end
 
+  # Every argument is a path inside the root. Options are refused
+  args.each do |arg|
+    inside_root = "#{File.realdirpath(arg, allowed_root)}/".start_with?("#{allowed_root}/")
+    raise SecurityError, "Argument not permitted: #{arg}" if arg.start_with?("-") || !inside_root
+  end
+
   # Array form of spawn bypasses the shell entirely
-  stdout, stderr, status = Open3.capture3(command, *args)
+  stdout, stderr, status = Open3.capture3(command, *args, chdir: allowed_root)
   { stdout: stdout, stderr: stderr, exit_code: status.exitstatus }
 end
 

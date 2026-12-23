@@ -62,6 +62,15 @@ If you're building a new MCP server, start with:
 3. Reference [SPEC.md Part II](SPEC.md) (Sections 3-5) as you implement each tool
 4. Review against the checklist before deployment
 
+## Checking the Samples
+
+RSpec runs the URL validation, log sanitization, path validation, and command execution samples from the text of SPEC.md. This needs Ruby 3.4 or later.
+
+```bash
+bundle install
+bundle exec rspec
+```
+
 ## Status
 
 **Version 0.1.0 (Draft)** --- March 2026
