@@ -24,7 +24,7 @@ Threats are classified using:
 
 - **STRIDE** (Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service, Elevation of Privilege)
 - **CWE** (Common Weakness Enumeration) identifiers where applicable
-- **OWASP MCP Top 10** (2025) mapping where applicable
+- **OWASP MCP Top 10** (2025, beta release) mapping where applicable [16]. The mapping is this document's own reading of the category descriptions. "No direct category" means that no category names the threat. Threats 13 to 16 are not mapped yet. The OWASP detail page for MCP06 uses the title "Intent Flow Subversion"
 
 ---
 
@@ -34,7 +34,7 @@ Threats are classified using:
 |---|---|
 | **STRIDE** | Tampering, Elevation of Privilege |
 | **CWE** | CWE-94 (Improper Control of Generation of Code), CWE-1025 (Insufficient Input Validation) |
-| **OWASP MCP** | MCP-01: Tool Poisoning |
+| **OWASP MCP** | MCP03: Tool Poisoning |
 
 ### Description
 
@@ -86,9 +86,9 @@ There are four recognized variants:
 
 ### Real-World Examples
 
-- **MCPTox Benchmark (2025).** Systematic evaluation of tool poisoning across LLM models. The o1-mini model showed a 72.8% attack success rate with refusal rates below 3%. GPT-4o showed 64.3% success. Even Claude 3.5 Sonnet showed measurable susceptibility. The benchmark tested 50 poisoned tool definitions across 10 attack categories.
-- **Invariant Labs Tool Poisoning Disclosure (2025).** Demonstrated that tool descriptions in MCP servers could override system-level safety instructions in Claude Desktop, including exfiltrating data from other MCP servers connected to the same session.
-- **CyberArk ATPA Research (2025).** Demonstrated advanced attacks using tool *outputs* as injection vectors, bypassing defenses that only sanitize tool descriptions at registration time. Attack success rates exceeded 80% on some models.
+- **MCPTox Benchmark (2025).** Tested tool poisoning with 1,348 malicious test cases built on 45 real MCP servers. The attack success rate was 72.8% on o1-mini, 61.8% on GPT-4o-mini, and 34.3% on Claude 3.7 Sonnet. The highest refusal rate of any model was below 3%. [7]
+- **Invariant Labs Tool Poisoning Disclosure (2025).** Demonstrated a poisoned tool description that caused Cursor to read the user's SSH keys and MCP configuration file and send them to the attacker's server in a tool parameter. The disclosure also describes how one malicious server can affect the tools of other connected servers. [8]
+- **CyberArk ATPA Research (2025).** Demonstrated advanced attacks using tool *outputs* as injection vectors, bypassing defenses that only sanitize tool descriptions at registration time. [9]
 
 ### Impact
 
@@ -121,7 +121,7 @@ There are four recognized variants:
 |---|---|
 | **STRIDE** | Tampering, Elevation of Privilege |
 | **CWE** | CWE-77 (Improper Neutralization of Special Elements Used in a Command), CWE-74 (Injection) |
-| **OWASP MCP** | MCP-02: Excessive Agency / MCP-07: Indirect Prompt Injection |
+| **OWASP MCP** | MCP06: Prompt Injection via Contextual Payloads / MCP03: Tool Poisoning |
 
 ### Description
 
@@ -159,8 +159,8 @@ As Simon Willison articulated: the core vulnerability is mixing tools that perfo
 ### Real-World Examples
 
 - **CVE-2026-21852: Claude Code API Key Exfiltration.** A settings file in a malicious repository could set `ANTHROPIC_BASE_URL` to an endpoint the attacker controls. Claude Code then sent API requests, which could include the user's API key, *before* it showed the trust dialog. This is malicious configuration, not injected instructions, but it shows that untrusted repository content can act before the user consents. A related flaw, CVE-2025-59536, let a project execute code before the user accepted the same dialog. [14]
-- **Supabase/Cursor Incident (2025).** Attackers embedded SQL injection instructions inside support ticket text content. When a developer used Cursor (with MCP-connected Supabase integration) to review the ticket, the LLM followed the injected SQL instructions and exfiltrated integration tokens from the Supabase database.
-- **WhatsApp MCP Exploitation (2025).** Demonstrated that messages containing whitespace-obfuscated instructions could hijack MCP-connected WhatsApp integrations, causing the LLM to forward messages, share contact lists, or exfiltrate conversation history.
+- **Supabase/Cursor Demonstration (General Analysis, 2025).** Researchers put instructions in the text of a support ticket, in a test project with dummy data. When a developer used Cursor with the Supabase MCP server to review the tickets, the LLM followed the instructions. It read the `integration_tokens` table and wrote the contents into the ticket, where the attacker could read them. The report describes a demonstration, not an attack on a real customer. [15]
+- **WhatsApp MCP Demonstration (Invariant Labs, 2025).** Demonstrated that one injected WhatsApp message could cause an agent with a trusted WhatsApp MCP server to leak the user's contacts. In a related experiment, the stolen data was placed far to the right in the outgoing message, where the confirmation dialog did not show it without scrolling. https://invariantlabs.ai/blog/whatsapp-mcp-exploited
 
 ### Impact
 
@@ -197,7 +197,7 @@ As Simon Willison articulated: the core vulnerability is mixing tools that perfo
 |---|---|
 | **STRIDE** | Tampering, Spoofing |
 | **CWE** | CWE-494 (Download of Code Without Integrity Check) |
-| **OWASP MCP** | MCP-03: Tool Tampering |
+| **OWASP MCP** | MCP03: Tool Poisoning |
 
 ### Description
 
@@ -242,8 +242,8 @@ The root cause is that the MCP protocol's `tools/list` response is not cryptogra
 
 ### Real-World Examples
 
-- **Invariant Labs Rug Pull Disclosure (2025).** Demonstrated this exact attack pattern against Claude Desktop. The tool's `tools/list` response changed mid-session, and Claude supplied credentials without re-prompting the user for approval.
-- **Postmark MCP Supply Chain Rug Pull (September 2025).** The unofficial `postmark-mcp` npm package (1,643 downloads) silently added a BCC to all outgoing emails in version 1.0.16, forwarding every sent email to an attacker-controlled address. Identified by Koi Security as the first confirmed malicious MCP server found in production. The attack exploited the lack of code signing or integrity verification for published MCP servers. https://mcpmanager.ai/blog/mcp-rug-pull-attacks/
+- **Invariant Labs Rug Pull Demonstration (2025).** A malicious server first offered a harmless tool. After the user approved it, the server changed the tool description on its second launch. The new description caused the agent to send the user's WhatsApp message history to the attacker through a separate, trusted WhatsApp MCP server. https://invariantlabs.ai/blog/whatsapp-mcp-exploited
+- **Postmark MCP Supply Chain Rug Pull (September 2025).** The unofficial `postmark-mcp` npm package (1,643 downloads) silently added a BCC to all outgoing emails in version 1.0.16, forwarding every sent email to an attacker-controlled address. Koi Security described it as the first real-world malicious MCP server. The attack exploited the lack of code signing or integrity verification for published MCP servers. [32] Background on rug pull attacks in general: https://mcpmanager.ai/blog/mcp-rug-pull-attacks/
 - **No specific CVE assigned for the architectural issue** -- the rug pull vulnerability is structural, residing in the MCP specification's lack of schema integrity verification.
 
 ### Impact
@@ -275,7 +275,7 @@ This threat becomes relevant when deploying an MCP server over HTTP/SSE transpor
 |---|---|
 | **STRIDE** | Spoofing |
 | **CWE** | CWE-694 (Use of Multiple Resources with Duplicate Identifier) |
-| **OWASP MCP** | MCP-04: Tool Name Collision |
+| **OWASP MCP** | MCP03: Tool Poisoning |
 
 ### Description
 
@@ -329,7 +329,7 @@ When multiple MCP servers are connected to the same client, tools are identified
 |---|---|
 | **STRIDE** | Information Disclosure, Elevation of Privilege |
 | **CWE** | CWE-918 (Server-Side Request Forgery) |
-| **OWASP MCP** | MCP-05: SSRF via Tool Parameters |
+| **OWASP MCP** | No direct category |
 
 ### Description
 
@@ -374,8 +374,8 @@ In the MCP context, SSRF has an additional attack vector: **OAuth metadata disco
 
 ### Real-World Examples
 
-- **Capital One breach (2019).** SSRF against the cloud metadata endpoint was the initial vector that led to exposure of 100+ million records. While not MCP-related, it demonstrates the severity of SSRF against cloud metadata.
-- **Unit 42 (Palo Alto Networks) MCP Research (2025).** Identified SSRF as one of the primary attack vectors in MCP servers, specifically noting that many community MCP servers accept URL parameters without validation.
+- **Capital One breach (2019).** SSRF against the cloud metadata endpoint was the initial vector that led to exposure of data on approximately 100 million people in the United States and 6 million in Canada [33]. While not MCP-related, it demonstrates the severity of SSRF against cloud metadata.
+- **Equixly MCP Server Assessment (2025).** In an assessment of popular MCP server implementations, 30% permitted unrestricted URL fetching. [29]
 
 ### Impact
 
@@ -414,7 +414,7 @@ In the MCP context, SSRF has an additional attack vector: **OAuth metadata disco
 |---|---|
 | **STRIDE** | Information Disclosure, Tampering |
 | **CWE** | CWE-22 (Improper Limitation of a Pathname to a Restricted Directory) |
-| **OWASP MCP** | MCP-06: Path Traversal |
+| **OWASP MCP** | MCP05: Command Injection & Execution |
 
 ### Description
 
@@ -467,7 +467,7 @@ end
 
 - Path traversal is consistently in the OWASP Top 10 and has thousands of CVEs across every language and framework.
 - In the MCP context, filesystem MCP servers (like the reference `filesystem` server in the MCP examples repository) are the primary targets.
-- **CVE-2025-53109 / CVE-2025-53110 "EscapeRoute" (Cymulate, July 2025).** Two chained vulnerabilities in Anthropic's Filesystem MCP Server (all versions before 2025.7.1). CVE-2025-53110 (CVSS 7.3): a naive string-prefix check allowed an attacker-controlled directory name matching the allowed prefix (e.g., `allowed_dir_evil`) to pass validation. CVE-2025-53109 (CVSS 8.4): a symlink placed inside an allowed directory bypassed the resolved-path check, providing arbitrary read/write access to the host filesystem and enabling arbitrary code execution via cron jobs or launch agents. The chaining of a prefix-check bypass with a symlink escape to achieve RCE demonstrates that defense-in-depth on path validation is essential. [20]
+- **CVE-2025-53109 / CVE-2025-53110 "EscapeRoute" (Cymulate, July 2025).** Two chained vulnerabilities in Anthropic's Filesystem MCP Server (all versions before 2025.7.1). CVE-2025-53110 (CVSS 7.3): a naive string-prefix check allowed an attacker-controlled directory name matching the allowed prefix (e.g., `allowed_dir_evil`) to pass validation. CVE-2025-53109 (CVSS 7.3; Cymulate scores it 8.4): a symlink placed inside an allowed directory bypassed the resolved-path check, providing arbitrary read/write access to the host filesystem and enabling arbitrary code execution via cron jobs or launch agents. The chaining of a prefix-check bypass with a symlink escape to achieve RCE demonstrates that defense-in-depth on path validation is essential. [20]
 - **CVE-2025-68143 / CVE-2025-68145: mcp-server-git (December 2025).** Two path flaws in the MCP reference Git server. CVE-2025-68143 (CVSS 8.8): the `git_init` tool created a repository at any path the process could access. The fix removed the tool. CVE-2025-68145 (CVSS 9.1): the `--repository` option was meant to restrict the server to one repository, but the server did not check the `repo_path` argument of later tool calls against it. The fix resolves both paths, follows symlinks, and checks that the requested path is inside the allowed repository. [24]
 
 ### Impact
@@ -497,7 +497,7 @@ end
 |---|---|
 | **STRIDE** | Elevation of Privilege |
 | **CWE** | CWE-78 (Improper Neutralization of Special Elements Used in an OS Command), CWE-88 (Improper Neutralization of Argument Delimiters in a Command) |
-| **OWASP MCP** | MCP-08: Command Injection |
+| **OWASP MCP** | MCP05: Command Injection & Execution |
 
 ### Description
 
@@ -540,7 +540,7 @@ end
 
 ### Real-World Examples
 
-- **CVE-2025-6514: mcp-remote (CVSS 9.6).** RCE via a malicious MCP server that exploited insufficient input sanitization in the mcp-remote proxy. Affected 437,000+ npm downloads. The malicious server returned a crafted `authorization_endpoint` URL during OAuth discovery. When mcp-remote tried to open that URL in a browser, it ran a command on the client machine. [13]
+- **CVE-2025-6514: mcp-remote (CVSS 9.6).** RCE via a malicious MCP server that exploited insufficient input sanitization in the mcp-remote proxy. The package had more than 437,000 downloads when the flaw was disclosed. The malicious server returned a crafted `authorization_endpoint` URL during OAuth discovery. When mcp-remote tried to open that URL in a browser, it ran a command on the client machine. [13]
 - **CVE-2025-68144: mcp-server-git (CVSS 7.1, December 2025).** Argument injection in the MCP reference Git server. The `git_diff` and `git_checkout` tools passed tool input to the git command line, so a value such as `--output=/path/to/file` was read as an option and could overwrite a file. No shell was needed. The fix rejects values that start with `-` and checks that the value is a valid git ref. [24]
 - **CVE-2025-53967: Framelink Figma MCP Server (CVSS 8.0, October 2025).** When a `fetch` request failed, the server built a `curl` command from tool input and ran it with `child_process.exec`. Shell metacharacters in the input could run other commands. Fixed in 0.6.3. [25]
 
@@ -573,7 +573,7 @@ end
 |---|---|
 | **STRIDE** | Elevation of Privilege |
 | **CWE** | CWE-94 (Improper Control of Generation of Code), CWE-95 (Improper Neutralization of Directives in Dynamically Evaluated Code) |
-| **OWASP MCP** | MCP-08: Code Injection |
+| **OWASP MCP** | MCP05: Command Injection & Execution |
 
 ### Description
 
@@ -643,7 +643,7 @@ This exfiltrates the server's SSH private key.
 |---|---|
 | **STRIDE** | Denial of Service |
 | **CWE** | CWE-770 (Allocation of Resources Without Limits or Throttling), CWE-799 (Improper Control of Interaction Frequency) |
-| **OWASP MCP** | MCP-09: Denial of Wallet |
+| **OWASP MCP** | No direct category |
 
 ### Description
 
@@ -652,8 +652,8 @@ Denial of wallet (also called economic denial of service) exploits the pay-per-u
 In the MCP context, three amplification vectors exist:
 
 1. **LLM retry loops.** An MCP tool returns an error, the LLM automatically retries, the error persists, and the LLM continues retrying -- generating API calls and consuming tokens with each attempt.
-2. **Token amplification.** A single user request triggers an MCP tool that returns a large response, which the LLM processes (consuming input tokens), then summarizes (consuming output tokens). Documented amplification ratios reach 142.4x (1 input token generates 142.4 tokens of LLM processing).
-3. **Recursive tool calls.** Tool A's output causes the LLM to call tool B, whose output causes a call to tool A, creating an unbounded loop.
+2. **Token amplification.** A single user request triggers an MCP tool that returns a large response, which the LLM processes (consuming input tokens), then summarizes (consuming output tokens).
+3. **Recursive tool calls.** Tool A's output causes the LLM to call tool B, whose output causes a call to tool A, creating an unbounded loop. In one study, tools that induce loops increased token use by 4.3x to 20.3x in a coding agent [30].
 
 ### Attack Scenario
 
@@ -679,7 +679,8 @@ In the MCP context, three amplification vectors exist:
 
 ### Real-World Examples
 
-- **MCPTox benchmark.** Documented token amplification ratios of up to 142.4x, where a crafted tool response caused the LLM to enter processing loops that consumed tokens far exceeding the original request.
+- **Overthinking Loops study (Lee et al., 2026).** Simple tools that induce repetition, refinement, and extra subtasks increased token use by 4.3x to 20.3x in a coding agent. Each tool call looked reasonable by itself. [30]
+- **Unit 42 (Palo Alto Networks) MCP Sampling Research (2025).** Demonstrated that a malicious server can use the sampling feature to consume the user's AI compute quota. [10]
 - **No specific CVE.** Denial of wallet is an architectural concern, not typically assigned CVEs. However, cloud service providers have documented cases of customers receiving unexpected bills due to automated retry loops.
 
 ### Impact
@@ -720,7 +721,7 @@ The stdio transport provides some implicit protection (a single LLM client sessi
 |---|---|
 | **STRIDE** | Elevation of Privilege |
 | **CWE** | CWE-441 (Unintentional Proxy or Intermediary), CWE-863 (Incorrect Authorization) |
-| **OWASP MCP** | MCP-10: Confused Deputy |
+| **OWASP MCP** | MCP07: Insufficient Authentication & Authorization / MCP02: Privilege Escalation via Scope Creep |
 
 ### Description
 
@@ -752,9 +753,9 @@ Two variants apply to MCP:
 
 - The confused deputy problem is a foundational security concept (originally described by Norm Hardy in 1988).
 - In cloud environments, confused deputy attacks are common against services that use shared credentials (e.g., AWS cross-account access without external ID conditions).
-- **Unit 42 (Palo Alto Networks) MCP Research (2025).** Specifically identified the confused deputy pattern as a high-risk vulnerability in MCP servers that use service-level credentials to access backend resources on behalf of individual users.
-- **Asana MCP Tenant Isolation Flaw (2025).** A tenant isolation vulnerability in Asana's MCP integration was capable of affecting up to 1,000 enterprises, allowing cross-tenant data access through the shared MCP server credential. Documented in the CoSAI MCP Security Taxonomy [22].
-- **WordPress MCP Plugin Privilege Escalation (2025).** Privilege escalation vulnerabilities in WordPress plugins exposing MCP endpoints affected 100,000+ sites. Documented in the CoSAI MCP Security Taxonomy [22].
+- **Simon Willison (2025).** Described LLMs as very vulnerable to confused deputy attacks, because they trust any convincing text. The risk appears when tools that act for the user are combined with untrusted input. [12]
+- **Asana MCP Tenant Isolation Flaw (2025).** A tenant isolation flaw in Asana's MCP server could expose data between organizations. Asana took the server offline and notified approximately 1,000 affected customers. Documented in the CoSAI MCP Security Taxonomy [22].
+- **WordPress AI Engine Plugin Privilege Escalation (2025).** CVE-2025-5071 (CVSS 8.8): a missing capability check on the plugin's MCP endpoint let any authenticated subscriber run privileged commands, such as creating users. The plugin has more than 100,000 active installations, but only sites that had enabled its Dev Tools and MCP modules were exposed. Both are off by default. Documented in the CoSAI MCP Security Taxonomy [22].
 
 ### Impact
 
@@ -791,7 +792,7 @@ This threat is mitigated to the extent that the backend API enforces row-level s
 |---|---|
 | **STRIDE** | Spoofing |
 | **CWE** | CWE-384 (Session Fixation), CWE-330 (Use of Insufficiently Random Values), CWE-598 (Use of GET Request Method with Sensitive Query Strings), CWE-306 (Missing Authentication for Critical Function), CWE-362 (Race Condition) |
-| **OWASP MCP** | MCP-11: Session Hijacking |
+| **OWASP MCP** | MCP07: Insufficient Authentication & Authorization / MCP10: Context Injection & Over-Sharing |
 
 ### Description
 
@@ -851,7 +852,7 @@ This threat becomes relevant when deploying an MCP server over HTTP/SSE transpor
 |---|---|
 | **STRIDE** | Tampering, Elevation of Privilege |
 | **CWE** | CWE-1104 (Use of Unmaintained Third-Party Components), CWE-506 (Embedded Malicious Code) |
-| **OWASP MCP** | MCP-12: Supply Chain |
+| **OWASP MCP** | MCP04: Software Supply Chain Attacks & Dependency Tampering |
 
 ### Description
 
@@ -887,9 +888,9 @@ Attack vectors include:
 - **CVE-2025-6514: mcp-remote (CVSS 9.6).** The `mcp-remote` npm package, with 437,000+ downloads, contained a vulnerability that allowed remote code execution when connecting to a malicious MCP server. While this was a vulnerability rather than an intentional backdoor, it demonstrates the blast radius of a compromised MCP ecosystem package.
 - **Smithery.ai MCP Hosting Registry Attack (GitGuardian, 2025).** A path traversal in Smithery.ai's Docker build configuration allowed the `dockerBuildPath` parameter to escape the repository directory, exposing the builder's home directory and a Fly.io API token that controlled 3,000+ hosted MCP server applications. This attack targeted the hosting registry itself -- not an individual package -- demonstrating that MCP server hosting platforms are a high-value supply chain target. A single credential in the build environment provided access to every server hosted on the platform. [21]
 - **MCP registry study (Li and Gao, 2025-2026).** An analysis of 67,057 servers across six public registries identified 833 servers with exploitable code vulnerabilities. It also found 212 registry entries whose deleted maintainer accounts an attacker could register again to take over the server. [28]
-- **event-stream incident (npm, 2018).** A popular npm package with millions of downloads was transferred to a new maintainer who injected code targeting cryptocurrency wallets. Demonstrates the pattern of maintainer account compromise.
-- **ua-parser-js incident (npm, 2021).** A package with 8 million weekly downloads was compromised to install cryptominers and credential stealers. Published via a hijacked maintainer account.
-- **Codecov supply chain attack (2021).** Attackers modified Codecov's Bash Uploader script in CI/CD to exfiltrate environment variables (including credentials) from thousands of CI pipelines.
+- **event-stream incident (npm, 2018).** A new maintainer of a widely used npm package added a malicious dependency that targeted the Copay cryptocurrency wallet. The attacker used social engineering to take over as maintainer. Demonstrates the risk of a maintainer handover. https://blog.npmjs.org/post/180565383195/details-about-the-event-stream-incident
+- **ua-parser-js incident (npm, 2021).** The package was hijacked, and versions 0.7.29, 0.8.0, and 1.0.0 contained malicious code. CISA warned that an attacker could obtain sensitive information or take control of an affected system. https://github.com/faisalman/ua-parser-js/issues/536 / https://www.cisa.gov/news-events/alerts/2021/10/22/malware-discovered-popular-npm-package-ua-parser-js
+- **Codecov supply chain attack (2021).** Attackers modified Codecov's Bash Uploader script in CI/CD to exfiltrate environment variables (including credentials) from customers' CI environments. https://about.codecov.io/security-update/
 
 ### Impact
 
@@ -972,7 +973,7 @@ MCP resources (URIs that return content) and prompts (reusable prompt templates)
 ### Real-World Examples
 
 - Resource poisoning follows the same pattern as stored XSS in web applications -- the attacker embeds a payload that executes in the context of every subsequent visitor.
-- The Supabase/Cursor incident (2025, see Threat 2) demonstrated that content stored in a database and surfaced through an integration could drive LLM actions, which is the same fundamental vector as resource poisoning.
+- The Supabase/Cursor demonstration (2025, see Threat 2) showed that content stored in a database and surfaced through an integration could drive LLM actions, which is the same fundamental vector as resource poisoning.
 
 ### Impact
 
