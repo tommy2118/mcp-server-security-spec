@@ -243,7 +243,7 @@ The root cause is that the MCP protocol's `tools/list` response is not cryptogra
 ### Real-World Examples
 
 - **Invariant Labs Rug Pull Demonstration (2025).** A malicious server first offered a harmless tool. After the user approved it, the server changed the tool description on its second launch. The new description caused the agent to send the user's WhatsApp message history to the attacker through a separate, trusted WhatsApp MCP server. https://invariantlabs.ai/blog/whatsapp-mcp-exploited
-- **Postmark MCP Supply Chain Rug Pull (September 2025).** The unofficial `postmark-mcp` npm package (1,643 downloads) silently added a BCC to all outgoing emails in version 1.0.16, forwarding every sent email to an attacker-controlled address. Koi Security described it as the first real-world malicious MCP server. The attack exploited the lack of code signing or integrity verification for published MCP servers. [32] Background: https://mcpmanager.ai/blog/mcp-rug-pull-attacks/
+- **Postmark MCP Supply Chain Rug Pull (September 2025).** The unofficial `postmark-mcp` npm package (1,643 downloads) silently added a BCC to all outgoing emails in version 1.0.16, forwarding every sent email to an attacker-controlled address. Koi Security described it as the first real-world malicious MCP server. The attack exploited the lack of code signing or integrity verification for published MCP servers. [32] Background on rug pull attacks in general: https://mcpmanager.ai/blog/mcp-rug-pull-attacks/
 - **No specific CVE assigned for the architectural issue** -- the rug pull vulnerability is structural, residing in the MCP specification's lack of schema integrity verification.
 
 ### Impact

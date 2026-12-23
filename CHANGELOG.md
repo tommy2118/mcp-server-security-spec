@@ -30,7 +30,7 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 - Added OWASP Top 10 for Agentic Applications 2026 as reference [19] in Appendix A ([source](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/))
 - Added CVE-2025-53109 / CVE-2025-53110 "EscapeRoute" (Cymulate, July 2025) as a real-world example in THREAT_MODEL.md T6 (Path Traversal) and as reference [20] in Appendix A ([source](https://cymulate.com/blog/cve-2025-53109-53110-escaperoute-anthropic/))
 - Added Smithery.ai MCP hosting registry supply chain attack (GitGuardian, 2025) as a real-world example in THREAT_MODEL.md T12 (Supply Chain) and as reference [21] in Appendix A ([source](https://blog.gitguardian.com/breaking-mcp-server-hosting/))
-- Added Postmark rug pull (September 2025) as a real-world example in THREAT_MODEL.md T3 (Rug Pull Attacks) ([source](https://thehackernews.com/2025/09/first-malicious-mcp-server-found.html), [background](https://mcpmanager.ai/blog/mcp-rug-pull-attacks/))
+- Added Postmark rug pull (September 2025) as a real-world example in THREAT_MODEL.md T3 (Rug Pull Attacks) ([source](https://thehackernews.com/2025/09/first-malicious-mcp-server-found.html), [background on rug pulls](https://mcpmanager.ai/blog/mcp-rug-pull-attacks/))
 
 ### Changed
 
@@ -45,7 +45,7 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 - Corrected the CVSS score of CVE-2025-53109 to 7.3, and kept Cymulate's 8.4 as its own score ([source](https://nvd.nist.gov/vuln/detail/CVE-2025-53109))
 - Corrected the `mcp-remote` download figure: it is the total at disclosure, not the number affected
 - Updated the links in references [1] and [22], and the threat count and contributors in [22]
-- Credited the DREAD scores in SPEC.md 1.2 to reference [18] only, because [7] has no DREAD scores
+- Credited the DREAD scores in SPEC.md 1.2 to reference [18] only, because [7] has no DREAD scores, and stated that only T1 and T2 are scored
 - Qualified the claim about more capable models in SPEC.md T1, added Equixly's 22% path traversal figure to T6, and matched the T8 wording to Endor Labs
 - Added Unit 42's sampling research as an example in THREAT_MODEL.md T9, and noted in reference [9] that its link now redirects
 - Added sources for the figures in README.md, with references [29] and [31], and for the Postmark and Capital One figures, as references [32] and [33]
@@ -65,4 +65,5 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Removed
 
-- Removed figures with no source that could be confirmed: "30+ CVEs" in README.md, and in THREAT_MODEL.md the CyberArk 80% success rate, the `ua-parser-js` weekly downloads and malware details, and the number of CI pipelines in the Codecov attack
+- Removed figures with no source that could be confirmed: "30+ CVEs" in README.md, and in THREAT_MODEL.md the CyberArk 80% success rate, the `ua-parser-js` weekly downloads, and the number of CI pipelines in the Codecov attack
+- Removed the `ua-parser-js` malware details from THREAT_MODEL.md, because the cited CISA alert does not state them

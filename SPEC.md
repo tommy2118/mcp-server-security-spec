@@ -64,7 +64,7 @@ These properties mean that every MCP server operates in a threat environment whe
 
 ### 1.2 Threat Catalog
 
-The following threats are specific to or amplified by the MCP architecture. DREAD scores are sourced from published security research where available [18].
+The following threats are specific to or amplified by the MCP architecture. The DREAD scores for T1 and T2 come from published security research [18]. The other threats are not scored here.
 
 | # | Threat | Vector | Impact | DREAD | MCP-Specific Notes |
 |---|--------|--------|--------|-------|---------------------|
