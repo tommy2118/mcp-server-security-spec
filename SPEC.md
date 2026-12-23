@@ -2430,9 +2430,9 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 
 ## Informative: Vulnerability Advisories
 
-[13] CVE-2025-6514 / CVE-2026-21852: mcp-remote. CVSS 9.6. RCE via malicious server; 437,000+ downloads affected. https://nvd.nist.gov/vuln/detail/CVE-2025-6514
+[13] CVE-2025-6514: mcp-remote. CVSS 9.6. RCE via malicious server; 437,000+ downloads affected. https://nvd.nist.gov/vuln/detail/CVE-2025-6514
 
-[14] CVE-2025-59536: Claude Code. API key exfiltration through malicious repository configuration files. https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/
+[14] CVE-2025-59536 / CVE-2026-21852: Claude Code. Two flaws triggered by malicious repository configuration files before the user accepts the trust dialog: code execution (CVE-2025-59536) and API key exfiltration (CVE-2026-21852). https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/
 
 [15] Supabase Cursor Incident. Reported 2025. Attackers embedded SQL instructions in Supabase support tickets that exfiltrated integration tokens via Cursor's MCP tool calls. No formal CVE assigned. Reported in: https://www.yoursecuritythreat.com/mcp-security-2026/ and related security media. Cited as an industry incident reference, not a formal advisory.
 

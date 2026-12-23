@@ -31,6 +31,8 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Changed
 
+- Corrected CVE-2026-21852: it is a Claude Code flaw, not an mcp-remote flaw. Updated references [13] and [14] and the examples in THREAT_MODEL.md T2, T7, and T12 ([source](https://github.com/advisories/GHSA-jh7p-qr78-84p7))
+- Corrected the cause of CVE-2025-6514 in THREAT_MODEL.md T7, removed it as an SSRF example from T5, and changed "weekly downloads" to "downloads" in T12 ([source](https://jfrog.com/blog/2025-6514-critical-mcp-remote-rce-vulnerability/))
 - Fixed the URL validation sample in SPEC.md 8.1. It accepted IPv6 loopback, IPv4-mapped metadata addresses, and any host that did not resolve. It now accepts only `https`, as Section 3.4 requires by default, and loads the libraries it uses
 - Added `100.100.100.200/32` to the blocked ranges in SPEC.md 8.1, to match the metadata endpoints in Section 3.4
 - Added `::/128` to the blocked ranges in SPEC.md 8.1. It is the IPv6 form of `0.0.0.0` and can reach loopback

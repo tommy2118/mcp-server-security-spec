@@ -158,7 +158,7 @@ As Simon Willison articulated: the core vulnerability is mixing tools that perfo
 
 ### Real-World Examples
 
-- **CVE-2025-59536: Claude Code API Key Exfiltration.** A malicious repository contained a `.claude/settings.json` (or similar config) that, when Claude Code processed the repository, caused API keys to be exfiltrated. Keys were stolen *before* the trust dialog appeared, demonstrating that prompt injection can race ahead of consent mechanisms.
+- **CVE-2026-21852: Claude Code API Key Exfiltration.** A settings file in a malicious repository could set `ANTHROPIC_BASE_URL` to an endpoint the attacker controls. Claude Code then sent API requests, which could include the user's API key, *before* it showed the trust dialog. This is malicious configuration, not injected instructions, but it shows that untrusted repository content can act before the user consents. A related flaw, CVE-2025-59536, let a project execute code before the user accepted the same dialog. [14]
 - **Supabase/Cursor Incident (2025).** Attackers embedded SQL injection instructions inside support ticket text content. When a developer used Cursor (with MCP-connected Supabase integration) to review the ticket, the LLM followed the injected SQL instructions and exfiltrated integration tokens from the Supabase database.
 - **WhatsApp MCP Exploitation (2025).** Demonstrated that messages containing whitespace-obfuscated instructions could hijack MCP-connected WhatsApp integrations, causing the LLM to forward messages, share contact lists, or exfiltrate conversation history.
 
@@ -376,7 +376,6 @@ In the MCP context, SSRF has an additional attack vector: **OAuth metadata disco
 
 - **Capital One breach (2019).** SSRF against the cloud metadata endpoint was the initial vector that led to exposure of 100+ million records. While not MCP-related, it demonstrates the severity of SSRF against cloud metadata.
 - **Unit 42 (Palo Alto Networks) MCP Research (2025).** Identified SSRF as one of the primary attack vectors in MCP servers, specifically noting that many community MCP servers accept URL parameters without validation.
-- **CVE-2025-6514 / CVE-2026-21852: mcp-remote.** While the primary vulnerability was RCE, the attack chain included SSRF-like behavior where the malicious server caused the client to make requests to attacker-controlled endpoints.
 
 ### Impact
 
@@ -541,7 +540,7 @@ end
 
 ### Real-World Examples
 
-- **CVE-2025-6514 / CVE-2026-21852: mcp-remote (CVSS 9.6).** RCE via a malicious MCP server that exploited insufficient input sanitization in the mcp-remote proxy. Affected 437,000+ npm downloads. The malicious server returned tool definitions that, when processed by mcp-remote, resulted in arbitrary code execution on the client machine.
+- **CVE-2025-6514: mcp-remote (CVSS 9.6).** RCE via a malicious MCP server that exploited insufficient input sanitization in the mcp-remote proxy. Affected 437,000+ npm downloads. The malicious server returned a crafted `authorization_endpoint` URL during OAuth discovery. When mcp-remote tried to open that URL in a browser, it ran a command on the client machine. [13]
 - **CVE-2025-68144: mcp-server-git (CVSS 7.1, December 2025).** Argument injection in the MCP reference Git server. The `git_diff` and `git_checkout` tools passed tool input to the git command line, so a value such as `--output=/path/to/file` was read as an option and could overwrite a file. No shell was needed. The fix rejects values that start with `-` and checks that the value is a valid git ref. [24]
 - **CVE-2025-53967: Framelink Figma MCP Server (CVSS 8.0, October 2025).** When a `fetch` request failed, the server built a `curl` command from tool input and ran it with `child_process.exec`. Shell metacharacters in the input could run other commands. Fixed in 0.6.3. [25]
 
@@ -882,7 +881,7 @@ Attack vectors include:
 
 ### Real-World Examples
 
-- **CVE-2025-6514 / CVE-2026-21852: mcp-remote (CVSS 9.6).** The `mcp-remote` npm package, with 437,000+ weekly downloads, contained a vulnerability that allowed remote code execution when connecting to a malicious MCP server. While this was a vulnerability rather than an intentional backdoor, it demonstrates the blast radius of a compromised MCP ecosystem package.
+- **CVE-2025-6514: mcp-remote (CVSS 9.6).** The `mcp-remote` npm package, with 437,000+ downloads, contained a vulnerability that allowed remote code execution when connecting to a malicious MCP server. While this was a vulnerability rather than an intentional backdoor, it demonstrates the blast radius of a compromised MCP ecosystem package.
 - **Smithery.ai MCP Hosting Registry Attack (GitGuardian, 2025).** A path traversal in Smithery.ai's Docker build configuration allowed the `dockerBuildPath` parameter to escape the repository directory, exposing the builder's home directory and a Fly.io API token that controlled 3,000+ hosted MCP server applications. This attack targeted the hosting registry itself -- not an individual package -- demonstrating that MCP server hosting platforms are a high-value supply chain target. A single credential in the build environment provided access to every server hosted on the platform. [21]
 - **MCP registry study (Li and Gao, 2025-2026).** An analysis of 67,057 servers across six public registries identified 833 servers with exploitable code vulnerabilities. It also found 212 registry entries whose deleted maintainer accounts an attacker could register again to take over the server. [28]
 - **event-stream incident (npm, 2018).** A popular npm package with millions of downloads was transferred to a new maintainer who injected code targeting cryptocurrency wallets. Demonstrates the pattern of maintainer account compromise.
