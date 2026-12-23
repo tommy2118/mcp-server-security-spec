@@ -515,7 +515,7 @@ Annotations MUST accurately reflect the tool's actual behavior. A tool annotated
 
 A client or an LLM can repeat a call whose first attempt already succeeded, for example after a timeout.
 
-- A tool that changes backend state SHOULD be idempotent, and is then annotated `idempotentHint: true`. A backend can provide this with a uniqueness constraint or an idempotency key. The key MUST be the same for the repeated call, so the server MUST NOT generate a new key for each call.
+- A tool that changes backend state SHOULD be idempotent, and is then annotated `idempotentHint: true`. A backend can provide this with a uniqueness constraint or an idempotency key. The key MUST be the same for the repeated call, so the server MUST NOT generate a new key for each call. The server can derive the key from the tool's parameters or accept it as a parameter.
 - If such a tool is not idempotent, its timeout error SHOULD state that the outcome is unknown. The error SHOULD also tell the LLM to check the current state before it repeats the call.
 
 The following table classifies common tool categories by their annotations:
@@ -910,7 +910,7 @@ Not all tools carry the same risk. A tool that reads a course title is fundament
 - The server MAY implement a permission model that maps client identities to allowed tool sets. For stdio transport where the client identity is implicit, this MAY be implemented via environment-variable-driven configuration (e.g., `ENABLED_TOOL_CATEGORIES=read,create`).
 - Each tool's authorization requirements SHOULD be documented. At minimum, document whether the tool is read-only, creates data, modifies data, or deletes data.
 - When the server restricts which tools a client can call, it MUST check every `tools/call` request before the tool's operation starts. Omitting a tool from `tools/list` is not sufficient, because a client can call a tool by name without listing it.
-- When the server denies a call, it MUST NOT start the tool's operation. It MUST return a tool result with `isError: true` (Section 5.5) and MUST log the call with the status `denied` (Section 9.1). A request that the HTTP transport refuses follows Section 7.1 instead.
+- When the server denies a call, it MUST NOT start the tool's operation, and it MUST log the call with the status `denied` (Section 9.1). It MUST return a tool result with `isError: true` (Section 5.5), unless the HTTP transport refuses the request with `403 Forbidden` (Section 7.1).
 
 **Example tool classification:**
 
@@ -1616,7 +1616,7 @@ The following table defines the categories of security tests, what they verify, 
 | **Input validation** | Every tool rejects malformed, oversized, and malicious inputs per Section 3 | Every PR |
 | **Output sanitization** | Error messages and tool outputs do not leak internal details per Section 5 | Every PR |
 | **Rate limiting** | Per-tool, per-client, and global limits trigger correctly; error messages discourage retry | Every PR |
-| **Tool authorization** | When the server restricts tools, a client without permission cannot run a restricted tool, including one omitted from its `tools/list`. Tests verify that the server returns `isError: true`, that the operation did not start, that backend state is unchanged, and that the log entry for the request ID has the status `denied` (Sections 7.3 and 9.1) | Every PR |
+| **Tool authorization** | When the server restricts tools, a client without permission cannot run a restricted tool, including one omitted from its `tools/list`. Tests verify that the server returns `isError: true`, or `403` when the HTTP transport refuses the request, that the operation did not start, that backend state is unchanged, and that the log entry for the request ID has the status `denied` (Sections 7.3 and 9.1) | Every PR |
 | **Repeated writes** | A write that is sent twice, including after a timeout, changes backend state once. This applies to write tools that are annotated `idempotentHint: true` (Section 4.3) | Every PR |
 | **Credential handling** | No credentials in logs, source code, error messages, or tool outputs | Every PR |
 | **Schema conformance** | Every tool's `input_schema` rejects `additionalProperties`, enforces `required` fields, validates types | Every PR |

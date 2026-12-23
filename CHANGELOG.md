@@ -11,7 +11,7 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 - Added RSpec examples that run the samples in SPEC.md 8.1, 9.2, and 15.4, and the mitigations in THREAT_MODEL.md sections 6 and 7, from the documents' own text
 - Added requirements to SPEC.md 7.3: check tool restrictions on every `tools/call` request, stop a denied call before its operation starts, and log it
 - Added the `denied` result status to SPEC.md 9.1, and the request ID to the authorization failure event
-- Added guidance to SPEC.md 4.3 for repeated calls to tools that change backend state
+- Added requirements to SPEC.md 4.3 for repeated calls to tools that change backend state
 - Added a requirement to SPEC.md 15.4: a tool parameter must not be read as a command option unless the option is allowlisted
 - Added the `denied` audit outcome to SPEC.md 9.5
 - Added the matching items to CHECKLIST.md
