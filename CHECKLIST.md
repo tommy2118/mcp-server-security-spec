@@ -115,6 +115,9 @@ Copy this checklist into your project's issue tracker or planning document at th
 
 ## Authorization Hardening (HTTP Transport)
 
+- [ ] Every endpoint that accepts MCP messages requires authentication (7.1)
+- [ ] An empty IP allowlist denies all requests (7.1)
+- [ ] Clients do not share a server or transport instance, unless the SDK documents that sharing is safe (6.2)
 - [ ] Tokens are validated for audience (`aud` claim matches server URI) (7.6.1)
 - [ ] Resource indicators (RFC 8707) are included in token requests (7.6.2)
 - [ ] Client tokens are never forwarded to backend APIs (7.6.3)

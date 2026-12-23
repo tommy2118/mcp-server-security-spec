@@ -8,6 +8,13 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Added
 
+- Added client isolation requirements to SPEC.md 6.2, and CVE-2026-25536 as reference [23] and as an example in THREAT_MODEL.md T11 ([source](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-345p-7cg4-v4c7))
+- Added requirements to SPEC.md 7.1 for authentication on every MCP endpoint and for empty IP allowlists, and CVE-2026-33032 as reference [26] and as an example in THREAT_MODEL.md T11 ([source](https://github.com/0xJacky/nginx-ui/security/advisories/GHSA-h6c2-x2m2-mwhf))
+- Added figures on authentication in remote MCP servers to SPEC.md 7.1, with reference [27] ([source](https://arxiv.org/abs/2605.22333))
+- Added CVE-2025-68143, CVE-2025-68144, and CVE-2025-68145 in `mcp-server-git` as reference [24] and as examples in THREAT_MODEL.md T6 and T7 ([source](https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-5cgr-j3jf-jw3v))
+- Added CVE-2025-53967 in Framelink Figma MCP Server as reference [25] and as an example in THREAT_MODEL.md T7 ([source](https://github.com/advisories/GHSA-gxw4-4fc5-9gr5))
+- Added a study of MCP registries as reference [28] and as an example in THREAT_MODEL.md T12 ([source](https://arxiv.org/abs/2510.16558))
+- Added the matching items to the SPEC.md section checklists and CHECKLIST.md
 - Added RSpec examples that run the samples in SPEC.md 8.1, 9.2, and 15.4, and the mitigations in THREAT_MODEL.md sections 6 and 7, from the documents' own text
 - Added requirements to SPEC.md 7.3: check tool restrictions on every `tools/call` request, stop a denied call before its operation starts, and log it
 - Added the `denied` result status to SPEC.md 9.1, and the request ID to the authorization failure event

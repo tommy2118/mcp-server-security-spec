@@ -763,6 +763,13 @@ This subsection defines requirements for MCP servers that use HTTP-based transpo
 - The server SHOULD implement session expiration. RECOMMENDED: 30 minutes of idle timeout (no requests received). Expired sessions MUST be rejected with a `404 Not Found` response, prompting the client to reinitialize.
 - Session state MUST NOT contain cached credentials or authorization decisions (per Section 2.2). Session state, if any, SHOULD be limited to transport-level bookkeeping (message sequence numbers, SSE stream cursors).
 
+**Client isolation:**
+
+- The server MUST NOT deliver a response, notification, or request that belongs to one client to another client.
+- A server that uses sessions MUST create a separate server and transport instance for each session. A server that does not use sessions MUST create a separate server and transport instance for each request. An instance MAY be shared only if the SDK documents that sharing it between concurrent clients is safe.
+
+**Rationale:** JSON-RPC request IDs are unique only within one client. In the MCP TypeScript SDK, versions 1.10.0 to 1.25.3, two clients that shared an instance could use the same request ID, and one client could receive the other client's data (CVE-2026-25536) [23].
+
 ### 6.3 Transport Isolation
 
 A server instance MUST support exactly one transport at a time. A single process MUST NOT expose both stdio and HTTP transport simultaneously.
@@ -795,6 +802,7 @@ server.run(transports: [stdio_transport, http_transport])  # Violates isolation
 - [ ] Session IDs are generated with a cryptographically secure RNG (6.2)
 - [ ] Session IDs contain only visible ASCII characters (0x21-0x7E) (6.2)
 - [ ] Session expiration is configured (recommended: 30 minutes idle timeout) (6.2)
+- [ ] HTTP servers do not share a server or transport instance between clients, unless the SDK documents that sharing is safe (6.2)
 - [ ] Each server process exposes exactly one transport (6.3)
 
 ---
@@ -840,6 +848,10 @@ logger.debug("Using API key: #{api_key[0..3]}...")  # Also wrong --- partial cre
 - The server MUST return `403 Forbidden` for requests with valid authentication but insufficient permissions.
 - The server SHOULD NOT return different error messages for "invalid token" vs. "expired token" vs. "malformed token." Distinguishing these cases helps an attacker enumerate valid token formats. A single `401` with a generic message is sufficient.
 - The server SHOULD support token rotation and enforce token expiration. RECOMMENDED: access tokens expire within 1 hour; refresh tokens expire within 24 hours.
+- The server MUST require authentication on every HTTP endpoint that accepts MCP messages, not only on the endpoint that opens the connection.
+- An IP allowlist MUST NOT replace authentication. If an IP allowlist is configured as a control, an empty list MUST deny all requests.
+
+**Rationale:** In nginx-ui, the `/mcp` endpoint required authentication, but the `/mcp_message` endpoint did not. Both endpoints reached the same tool handler, and the default empty IP allowlist permitted every address (CVE-2026-33032) [26]. A 2026 study of 7,973 live remote MCP servers found that 40.55% exposed tools without authentication, 30.45% used OAuth, and 29.00% used static tokens or API keys [27].
 
 ### 7.2 Backend Authentication (the Deputy Boundary)
 
@@ -1052,6 +1064,8 @@ For OAuth-based servers, the relationship between requested OAuth scopes and exp
 - [ ] HTTP transport (if used): OAuth 2.1 with PKCE or Bearer token authentication is implemented (7.1)
 - [ ] HTTP transport (if used): tokens never appear in URL query strings (7.1)
 - [ ] HTTP transport (if used): 401 for invalid auth, 403 for insufficient permissions (7.1)
+- [ ] HTTP transport (if used): every endpoint that accepts MCP messages requires authentication (7.1)
+- [ ] HTTP transport (if used): an empty IP allowlist denies all requests (7.1)
 - [ ] Backend API keys are stored in environment variables or a secrets manager (7.2)
 - [ ] Backend credentials are scoped to minimum required permissions (7.2)
 - [ ] Backend credentials are rotatable without server redeployment (7.2)
@@ -2384,7 +2398,7 @@ The MCP specification [1] recommends that clients present sampling requests to t
 
 This appendix provides sources for quantitative claims, cited vulnerabilities, and normative requirements in this specification. Sources are grouped by class.
 
-**Normative sources** ([1]-[6]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[18]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
+**Normative sources** ([1]-[6]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[28]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
 
 ## Normative: Official Specifications
 
@@ -2437,3 +2451,15 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [21] GitGuardian. Breaking into MCP Server Hosting: Path Traversal in Smithery.ai. 2025. Demonstrated that a path traversal in Smithery.ai's Docker build configuration (`dockerBuildPath`) could expose builder credentials controlling 3,000+ hosted MCP server applications. https://blog.gitguardian.com/breaking-mcp-server-hosting/
 
 [22] Coalition for Secure AI (CoSAI) / OASIS Workstream 4. MCP Security Taxonomy: Secure Design Patterns for Agentic Systems. Approved January 8, 2026; published January 27, 2026. Comprehensive classification of ~40 threats across 12 categories covering all-local, single-tenant, and multi-tenant MCP deployments, with contributors including Google, IBM, Microsoft, Meta, NVIDIA, PayPal, and Zscaler. https://github.com/cosai-oasis/ws4-secure-design-agentic-systems/blob/main/model-context-protocol-security.md
+
+[23] CVE-2026-25536: MCP TypeScript SDK (`@modelcontextprotocol/sdk`). CVSS 7.1. Cross-client data leak when a server or transport instance is shared between clients. Affects versions 1.10.0 to 1.25.3; fixed in 1.26.0. https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-345p-7cg4-v4c7 / https://nvd.nist.gov/vuln/detail/CVE-2026-25536
+
+[24] CVE-2025-68143 / CVE-2025-68144 / CVE-2025-68145: `mcp-server-git`, the MCP reference Git server. NVD CVSS 3.1 scores: 8.8 / 7.1 / 9.1. GitHub CVSS 4.0 scores: 6.5 / 6.3 / 6.4. Unrestricted repository creation, argument injection, and missing path validation. Fixed in 2025.9.25 (CVE-2025-68143) and 2025.12.18 (the other two). https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-5cgr-j3jf-jw3v / https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-9xwc-hfwc-8w59 / https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-j22h-9j4x-23w5
+
+[25] CVE-2025-53967: Framelink Figma MCP Server (`figma-developer-mcp`). CVSS 8.0 (CVE record) / 7.5 (GitHub advisory). Command injection through a `curl` command built from tool input. Fixed in 0.6.3. https://github.com/advisories/GHSA-gxw4-4fc5-9gr5 / https://nvd.nist.gov/vuln/detail/CVE-2025-53967
+
+[26] CVE-2026-33032: nginx-ui. CVSS 9.8. Missing authentication on an MCP endpoint. The source code of release 2.3.4 adds the missing check, but the CVE record lists 2.3.5 and earlier as affected. https://github.com/0xJacky/nginx-ui/security/advisories/GHSA-h6c2-x2m2-mwhf / https://nvd.nist.gov/vuln/detail/CVE-2026-33032
+
+[27] Zhou, H., et al. A First Measurement Study on Authentication Security in Real-World Remote MCP Servers. arXiv:2605.22333, May 2026. Source for the authentication figures in Section 7.1 (Table 2 of the paper). https://arxiv.org/abs/2605.22333
+
+[28] Li, X. and Gao, X. A First Look at the Security Issues in the Model Context Protocol Ecosystem. arXiv:2510.16558, October 2025, revised April 2026. Accepted at DSN 2026. Analysis of 67,057 servers across six public registries. https://arxiv.org/abs/2510.16558
