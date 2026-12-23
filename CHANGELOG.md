@@ -16,7 +16,7 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 - Added the matching items to the SPEC.md section checklists and CHECKLIST.md
 - Added tests for missing authentication and client isolation to SPEC.md 12.4
 - Added mitigations for client isolation, endpoint authentication, and empty IP allowlists to THREAT_MODEL.md T11
-- Added argument injection to the scope of THREAT_MODEL.md T7, and missing authentication and data sent to the wrong client to the scope of T11, with the matching CWEs
+- Added argument injection to the scope of T7, and missing authentication and data sent to the wrong client to the scope of T11, in SPEC.md 1.2 and THREAT_MODEL.md, with the matching CWEs
 - Added a study of MCP registries as reference [28] and as an example in THREAT_MODEL.md T12 ([source](https://arxiv.org/abs/2510.16558))
 - Added RSpec examples that run the samples in SPEC.md 8.1, 9.2, and 15.4, and the mitigations in THREAT_MODEL.md sections 6 and 7, from the documents' own text
 - Added requirements to SPEC.md 7.3: check tool restrictions on every `tools/call` request, stop a denied call before its operation starts, and log it
