@@ -64,7 +64,7 @@ These properties mean that every MCP server operates in a threat environment whe
 
 ### 1.2 Threat Catalog
 
-The following threats are specific to or amplified by the MCP architecture. DREAD scores are sourced from published security research where available [7] [18].
+The following threats are specific to or amplified by the MCP architecture. DREAD scores are sourced from published security research where available [18].
 
 | # | Threat | Vector | Impact | DREAD | MCP-Specific Notes |
 |---|--------|--------|--------|-------|---------------------|
@@ -2402,7 +2402,7 @@ The MCP specification [1] recommends that clients present sampling requests to t
 
 This appendix provides sources for quantitative claims, cited vulnerabilities, and normative requirements in this specification. Sources are grouped by class.
 
-**Normative sources** ([1]-[6]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[28]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
+**Normative sources** ([1]-[6]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
 
 ## Normative: Official Specifications
 
@@ -2454,7 +2454,7 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 
 [21] GitGuardian. Breaking into MCP Server Hosting: Path Traversal in Smithery.ai. 2025. Demonstrated that a path traversal in Smithery.ai's Docker build configuration (`dockerBuildPath`) could expose builder credentials controlling 3,000+ hosted MCP server applications. https://blog.gitguardian.com/breaking-mcp-server-hosting/
 
-[22] Coalition for Secure AI (CoSAI) / OASIS Workstream 4. MCP Security Taxonomy: Secure Design Patterns for Agentic Systems. Approved January 8, 2026; published January 27, 2026; version 2.0 updated August 12, 2026. Version 2.0 classifies 34 threats across 12 categories, covering all-local, single-tenant, and multi-tenant MCP deployments, with contributors including Google, IBM, Microsoft, Meta, NVIDIA, PayPal, and Zscaler. https://github.com/cosai-oasis/ws4-secure-design-agentic-systems/blob/main/whitepapers/model-context-protocol-security.md
+[22] Coalition for Secure AI (CoSAI) / OASIS Workstream 4. MCP Security Taxonomy: Secure Design Patterns for Agentic Systems. Approved January 8, 2026; published January 27, 2026; version 2.0 updated August 12, 2026. Version 2.0 classifies 34 threats across 12 categories, covering all-local, single-tenant, and multi-tenant MCP deployments, with contributors from organizations including Amazon, Anthropic, Cisco, Google, IBM, NVIDIA, and PayPal. https://github.com/cosai-oasis/ws4-secure-design-agentic-systems/blob/main/whitepapers/model-context-protocol-security.md
 
 [23] CVE-2026-25536: MCP TypeScript SDK (`@modelcontextprotocol/sdk`). CVSS 7.1. Cross-client data leak when a server object or a transport object is shared between clients. Affects versions 1.10.0 to 1.25.3; fixed in 1.26.0. https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-345p-7cg4-v4c7 / https://nvd.nist.gov/vuln/detail/CVE-2026-25536
 

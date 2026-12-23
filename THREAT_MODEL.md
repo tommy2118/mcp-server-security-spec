@@ -24,7 +24,7 @@ Threats are classified using:
 
 - **STRIDE** (Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service, Elevation of Privilege)
 - **CWE** (Common Weakness Enumeration) identifiers where applicable
-- **OWASP MCP Top 10** (2025, beta release) mapping where applicable [16]. The mapping is this document's own reading of the category descriptions. "No direct category" means that no category describes the threat
+- **OWASP MCP Top 10** (2025, beta release) mapping where applicable [16]. The mapping is this document's own reading of the category descriptions. "No direct category" means that no category names the threat. Threats 13 to 16 are not mapped yet. The OWASP detail page for MCP06 uses the title "Intent Flow Subversion"
 
 ---
 
@@ -121,7 +121,7 @@ There are four recognized variants:
 |---|---|
 | **STRIDE** | Tampering, Elevation of Privilege |
 | **CWE** | CWE-77 (Improper Neutralization of Special Elements Used in a Command), CWE-74 (Injection) |
-| **OWASP MCP** | MCP06: Prompt Injection via Contextual Payloads |
+| **OWASP MCP** | MCP06: Prompt Injection via Contextual Payloads / MCP03: Tool Poisoning |
 
 ### Description
 
@@ -243,7 +243,7 @@ The root cause is that the MCP protocol's `tools/list` response is not cryptogra
 ### Real-World Examples
 
 - **Invariant Labs Rug Pull Demonstration (2025).** A malicious server first offered a harmless tool. After the user approved it, the server changed the tool description on its second launch. The new description caused the agent to send the user's WhatsApp message history to the attacker through a separate, trusted WhatsApp MCP server. https://invariantlabs.ai/blog/whatsapp-mcp-exploited
-- **Postmark MCP Supply Chain Rug Pull (September 2025).** The unofficial `postmark-mcp` npm package (1,643 downloads) silently added a BCC to all outgoing emails in version 1.0.16, forwarding every sent email to an attacker-controlled address. Koi Security described it as the first real-world malicious MCP server. The attack exploited the lack of code signing or integrity verification for published MCP servers. [32]
+- **Postmark MCP Supply Chain Rug Pull (September 2025).** The unofficial `postmark-mcp` npm package (1,643 downloads) silently added a BCC to all outgoing emails in version 1.0.16, forwarding every sent email to an attacker-controlled address. Koi Security described it as the first real-world malicious MCP server. The attack exploited the lack of code signing or integrity verification for published MCP servers. [32] Background: https://mcpmanager.ai/blog/mcp-rug-pull-attacks/
 - **No specific CVE assigned for the architectural issue** -- the rug pull vulnerability is structural, residing in the MCP specification's lack of schema integrity verification.
 
 ### Impact
@@ -414,7 +414,7 @@ In the MCP context, SSRF has an additional attack vector: **OAuth metadata disco
 |---|---|
 | **STRIDE** | Information Disclosure, Tampering |
 | **CWE** | CWE-22 (Improper Limitation of a Pathname to a Restricted Directory) |
-| **OWASP MCP** | No direct category |
+| **OWASP MCP** | MCP05: Command Injection & Execution |
 
 ### Description
 
@@ -652,8 +652,8 @@ Denial of wallet (also called economic denial of service) exploits the pay-per-u
 In the MCP context, three amplification vectors exist:
 
 1. **LLM retry loops.** An MCP tool returns an error, the LLM automatically retries, the error persists, and the LLM continues retrying -- generating API calls and consuming tokens with each attempt.
-2. **Token amplification.** A single user request triggers an MCP tool that returns a large response, which the LLM processes (consuming input tokens), then summarizes (consuming output tokens). In one study, tools that induce loops increased token use by 4.3x to 20.3x in a coding agent [30].
-3. **Recursive tool calls.** Tool A's output causes the LLM to call tool B, whose output causes a call to tool A, creating an unbounded loop.
+2. **Token amplification.** A single user request triggers an MCP tool that returns a large response, which the LLM processes (consuming input tokens), then summarizes (consuming output tokens).
+3. **Recursive tool calls.** Tool A's output causes the LLM to call tool B, whose output causes a call to tool A, creating an unbounded loop. In one study, tools that induce loops increased token use by 4.3x to 20.3x in a coding agent [30].
 
 ### Attack Scenario
 
@@ -888,8 +888,8 @@ Attack vectors include:
 - **CVE-2025-6514: mcp-remote (CVSS 9.6).** The `mcp-remote` npm package, with 437,000+ downloads, contained a vulnerability that allowed remote code execution when connecting to a malicious MCP server. While this was a vulnerability rather than an intentional backdoor, it demonstrates the blast radius of a compromised MCP ecosystem package.
 - **Smithery.ai MCP Hosting Registry Attack (GitGuardian, 2025).** A path traversal in Smithery.ai's Docker build configuration allowed the `dockerBuildPath` parameter to escape the repository directory, exposing the builder's home directory and a Fly.io API token that controlled 3,000+ hosted MCP server applications. This attack targeted the hosting registry itself -- not an individual package -- demonstrating that MCP server hosting platforms are a high-value supply chain target. A single credential in the build environment provided access to every server hosted on the platform. [21]
 - **MCP registry study (Li and Gao, 2025-2026).** An analysis of 67,057 servers across six public registries identified 833 servers with exploitable code vulnerabilities. It also found 212 registry entries whose deleted maintainer accounts an attacker could register again to take over the server. [28]
-- **event-stream incident (npm, 2018).** A new maintainer of a widely used npm package added a malicious dependency that targeted the Copay cryptocurrency wallet. Demonstrates the risk of a maintainer handover: no account was hijacked. https://blog.npmjs.org/post/180565383195/details-about-the-event-stream-incident
-- **ua-parser-js incident (npm, 2021).** A widely used package was compromised to install cryptominers and credential stealers. Published via a hijacked maintainer account.
+- **event-stream incident (npm, 2018).** A new maintainer of a widely used npm package added a malicious dependency that targeted the Copay cryptocurrency wallet. The attacker used social engineering to take over as maintainer. Demonstrates the risk of a maintainer handover. https://blog.npmjs.org/post/180565383195/details-about-the-event-stream-incident
+- **ua-parser-js incident (npm, 2021).** The package was hijacked, and versions 0.7.29, 0.8.0, and 1.0.0 contained malicious code. CISA warned that an attacker could obtain sensitive information or take control of an affected system. https://github.com/faisalman/ua-parser-js/issues/536 / https://www.cisa.gov/news-events/alerts/2021/10/22/malware-discovered-popular-npm-package-ua-parser-js
 - **Codecov supply chain attack (2021).** Attackers modified Codecov's Bash Uploader script in CI/CD to exfiltrate environment variables (including credentials) from customers' CI environments. https://about.codecov.io/security-update/
 
 ### Impact

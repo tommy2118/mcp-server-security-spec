@@ -30,7 +30,7 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 - Added OWASP Top 10 for Agentic Applications 2026 as reference [19] in Appendix A ([source](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/))
 - Added CVE-2025-53109 / CVE-2025-53110 "EscapeRoute" (Cymulate, July 2025) as a real-world example in THREAT_MODEL.md T6 (Path Traversal) and as reference [20] in Appendix A ([source](https://cymulate.com/blog/cve-2025-53109-53110-escaperoute-anthropic/))
 - Added Smithery.ai MCP hosting registry supply chain attack (GitGuardian, 2025) as a real-world example in THREAT_MODEL.md T12 (Supply Chain) and as reference [21] in Appendix A ([source](https://blog.gitguardian.com/breaking-mcp-server-hosting/))
-- Added Postmark rug pull (September 2025) as a real-world example in THREAT_MODEL.md T3 (Rug Pull Attacks) ([source](https://thehackernews.com/2025/09/first-malicious-mcp-server-found.html))
+- Added Postmark rug pull (September 2025) as a real-world example in THREAT_MODEL.md T3 (Rug Pull Attacks) ([source](https://thehackernews.com/2025/09/first-malicious-mcp-server-found.html), [background](https://mcpmanager.ai/blog/mcp-rug-pull-attacks/))
 
 ### Changed
 
@@ -38,13 +38,16 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 - Credited the 43% command injection and 30% SSRF figures to Equixly, as reference [29], instead of Endor Labs. Changed the 82% path traversal figure from "susceptible" to "use file operations that are prone to path traversal" ([Equixly](https://equixly.com/blog/2025/03/29/mcp-server-new-security-nightmare/), [Endor Labs](https://www.endorlabs.com/learn/classic-vulnerabilities-meet-ai-infrastructure-why-mcp-needs-appsec))
 - Replaced the 142.4x token amplification figure, which was credited to MCPTox, with 4.3x to 20.3x from the revised version of the paper it came from, as reference [30] ([source](https://arxiv.org/abs/2602.14798))
 - Corrected the MCPTox results in THREAT_MODEL.md T1 and the paper's title in reference [7] ([source](https://arxiv.org/abs/2508.14925))
-- Replaced the OWASP MCP labels in THREAT_MODEL.md with the categories that OWASP published. SSRF, path traversal, and denial of wallet have no direct category ([source](https://owasp.org/www-project-mcp-top-10/))
+- Replaced the OWASP MCP labels in THREAT_MODEL.md with the categories that OWASP published. SSRF and denial of wallet have no direct category, and threats 13 to 16 are not mapped yet ([source](https://owasp.org/www-project-mcp-top-10/))
 - Described the Supabase/Cursor case as a research demonstration, and replaced the dead link in reference [15] ([source](https://generalanalysis.com/blog/supabase-mcp-blog))
-- Corrected the Invariant Labs, WhatsApp, Asana, WordPress, Capital One, and event-stream examples in THREAT_MODEL.md
+- Corrected the Invariant Labs, WhatsApp, Asana, WordPress, Capital One, event-stream, and ua-parser-js examples in THREAT_MODEL.md
 - Corrected reference [10] to the title and subject of the Unit 42 page, and replaced the two claims that the page does not support
 - Corrected the CVSS score of CVE-2025-53109 to 7.3, and kept Cymulate's 8.4 as its own score ([source](https://nvd.nist.gov/vuln/detail/CVE-2025-53109))
 - Corrected the `mcp-remote` download figure: it is the total at disclosure, not the number affected
-- Updated the links in references [1] and [22], and the threat count in [22]
+- Updated the links in references [1] and [22], and the threat count and contributors in [22]
+- Credited the DREAD scores in SPEC.md 1.2 to reference [18] only, because [7] has no DREAD scores
+- Qualified the claim about more capable models in SPEC.md T1, added Equixly's 22% path traversal figure to T6, and matched the T8 wording to Endor Labs
+- Added Unit 42's sampling research as an example in THREAT_MODEL.md T9, and noted in reference [9] that its link now redirects
 - Added sources for the figures in README.md, with references [29] and [31], and for the Postmark and Capital One figures, as references [32] and [33]
 - Corrected CVE-2026-21852: it is a Claude Code flaw, not an mcp-remote flaw. Updated references [13] and [14] and the examples in THREAT_MODEL.md T2, T7, and T12 ([source](https://github.com/advisories/GHSA-jh7p-qr78-84p7))
 - Corrected the cause of CVE-2025-6514 in THREAT_MODEL.md T7, removed it as an SSRF example from T5, and changed "weekly downloads" to "downloads" in T12 ([cause](https://jfrog.com/blog/2025-6514-critical-mcp-remote-rce-vulnerability/), [download figure](https://thehackernews.com/2025/07/critical-mcp-remote-vulnerability.html))
@@ -62,4 +65,4 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Removed
 
-- Removed figures with no source that could be confirmed: "30+ CVEs" in README.md, and in THREAT_MODEL.md the CyberArk 80% success rate, the `ua-parser-js` weekly downloads, and the number of CI pipelines in the Codecov attack
+- Removed figures with no source that could be confirmed: "30+ CVEs" in README.md, and in THREAT_MODEL.md the CyberArk 80% success rate, the `ua-parser-js` weekly downloads and malware details, and the number of CI pipelines in the Codecov attack
