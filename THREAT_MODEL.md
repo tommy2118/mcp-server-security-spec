@@ -496,12 +496,12 @@ end
 | Attribute | Value |
 |---|---|
 | **STRIDE** | Elevation of Privilege |
-| **CWE** | CWE-78 (Improper Neutralization of Special Elements Used in an OS Command) |
+| **CWE** | CWE-78 (Improper Neutralization of Special Elements Used in an OS Command), CWE-88 (Improper Neutralization of Argument Delimiters in a Command) |
 | **OWASP MCP** | MCP-08: Command Injection |
 
 ### Description
 
-Command injection occurs when an MCP server passes user-supplied input to a system shell without proper sanitization. Attackers can chain commands using shell metacharacters (`;`, `|`, `&&`, `||`, backticks, `$()`) to execute arbitrary commands on the server.
+Command injection occurs when an MCP server passes user-supplied input to a system shell without proper sanitization. Attackers can chain commands using shell metacharacters (`;`, `|`, `&&`, `||`, backticks, `$()`) to execute arbitrary commands on the server. This section also covers argument injection, where a command reads user-supplied input as an option. Argument injection needs no shell.
 
 ### Attack Scenario
 
@@ -790,7 +790,7 @@ This threat is mitigated to the extent that the backend API enforces row-level s
 | Attribute | Value |
 |---|---|
 | **STRIDE** | Spoofing |
-| **CWE** | CWE-384 (Session Fixation), CWE-330 (Use of Insufficiently Random Values), CWE-598 (Use of GET Request Method with Sensitive Query Strings) |
+| **CWE** | CWE-384 (Session Fixation), CWE-330 (Use of Insufficiently Random Values), CWE-598 (Use of GET Request Method with Sensitive Query Strings), CWE-306 (Missing Authentication for Critical Function), CWE-362 (Race Condition) |
 | **OWASP MCP** | MCP-11: Session Hijacking |
 
 ### Description
@@ -800,6 +800,8 @@ The MCP specification's HTTP transport (Streamable HTTP, and the deprecated HTTP
 1. **Session IDs in URLs.** Some MCP client/server implementations pass session IDs as URL query parameters, making them visible in server logs, proxy logs, browser history, and Referer headers.
 2. **Predictable session IDs.** Implementations that generate session IDs using sequential counters, timestamps, or weak random number generators.
 3. **Missing session binding.** Sessions not bound to a specific client IP, TLS session, or other client fingerprint.
+
+This section also covers two related failures of the HTTP transport. In the first, an endpoint does not require authentication, so an attacker needs no session. In the second, the server sends one client's data to another client.
 
 ### Attack Scenario
 
@@ -813,7 +815,7 @@ The MCP specification's HTTP transport (Streamable HTTP, and the deprecated HTTP
 
 - Session hijacking is a well-established attack class with decades of CVEs across web applications.
 - The MCP specification's HTTP transport design received specific criticism from security researchers for placing session IDs in URLs, which the web security community moved away from in the early 2000s.
-- **CVE-2026-25536: MCP TypeScript SDK (CVSS 7.1, February 2026).** When clients shared a server or transport instance, one client could receive another client's data. This is not session theft, because no session ID is stolen, but the exposure of data is similar. Fixed in 1.26.0, which raises an error when an instance is reused. [23]
+- **CVE-2026-25536: MCP TypeScript SDK (CVSS 7.1, February 2026).** When clients shared a server object or a transport object, one client could receive another client's data. This is not session theft, because no session ID is stolen, but the exposure of data is similar. Fixed in 1.26.0, which raises an error when a connected server object is connected again, or when a transport object without sessions handles a second request. [23]
 - **CVE-2026-33032: nginx-ui (CVSS 9.8, March 2026).** The `/mcp_message` endpoint had no authentication check, so an attacker with network access could call every MCP tool, including tools that change the nginx configuration. This is missing authentication, not session theft: the attacker needs no session to hijack. [26]
 
 ### Impact
@@ -830,8 +832,9 @@ The MCP specification's HTTP transport (Streamable HTTP, and the deprecated HTTP
 | Generate session IDs using cryptographically secure random number generators (e.g., `SecureRandom.uuid`) | Section 3.4 |
 | Bind sessions to client identity (IP, TLS client certificate, or OAuth token) | Section 3.4 |
 | Implement session expiration and idle timeout | Section 3.4 |
-| Create a separate server and transport instance for each session, or for each request if the server has no sessions | Section 6.2 |
-| Require authentication on every HTTP endpoint that accepts MCP messages | Section 7.1 |
+| Keep the routing data of each session, or of each request if the server does not use sessions, separate | Section 6.2 |
+| Require authentication for every HTTP endpoint and method that receives MCP messages, sends MCP messages, or ends a session | Section 7.1 |
+| Deny all requests when an IP allowlist is empty or missing | Section 7.1 |
 | For stdio transport: session management is not applicable (single client per process) | Section 3.1 |
 
 ### Thin Adapter Status

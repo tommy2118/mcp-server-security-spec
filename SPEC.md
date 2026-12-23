@@ -766,9 +766,11 @@ This subsection defines requirements for MCP servers that use HTTP-based transpo
 **Client isolation:**
 
 - The server MUST NOT deliver a response, notification, or request that belongs to one client to another client.
-- A server that uses sessions MUST create a separate server and transport instance for each session. A server that does not use sessions MUST create a separate server and transport instance for each request. An instance MAY be shared only if the SDK documents that sharing it between concurrent clients is safe.
+- The server MUST keep the routing data of each session separate from the routing data of every other session. If the server does not use sessions, it MUST keep the routing data of each request separate. Routing data includes pending request IDs, open streams, and the current connection.
+- If the SDK keeps routing data in its server object or its transport object, the server MUST create a new object for each session, or for each request if it does not use sessions.
+- If the SDK documentation does not say where routing data is kept, the server MUST create new objects, or a test MUST show that concurrent clients are isolated.
 
-**Rationale:** JSON-RPC request IDs are unique only within one client. In the MCP TypeScript SDK, versions 1.10.0 to 1.25.3, two clients that shared an instance could use the same request ID, and one client could receive the other client's data (CVE-2026-25536) [23].
+**Rationale:** A request ID is unique only within one session, so two clients can use the same ID. In the MCP TypeScript SDK, versions 1.10.0 to 1.25.3, a shared transport object could send a response to the wrong client when the IDs matched. A shared server object could send a notification to the client that connected last, even when no IDs matched (CVE-2026-25536) [23]. Some SDKs share one server object between sessions by design and keep routing data for each session elsewhere. The requirement is isolation, not a number of objects.
 
 ### 6.3 Transport Isolation
 
@@ -802,7 +804,7 @@ server.run(transports: [stdio_transport, http_transport])  # Violates isolation
 - [ ] Session IDs are generated with a cryptographically secure RNG (6.2)
 - [ ] Session IDs contain only visible ASCII characters (0x21-0x7E) (6.2)
 - [ ] Session expiration is configured (recommended: 30 minutes idle timeout) (6.2)
-- [ ] HTTP servers do not share a server or transport instance between clients, unless the SDK documents that sharing is safe (6.2)
+- [ ] HTTP servers keep routing data separate, so that concurrent clients never receive each other's messages (6.2)
 - [ ] Each server process exposes exactly one transport (6.3)
 
 ---
@@ -848,8 +850,8 @@ logger.debug("Using API key: #{api_key[0..3]}...")  # Also wrong --- partial cre
 - The server MUST return `403 Forbidden` for requests with valid authentication but insufficient permissions.
 - The server SHOULD NOT return different error messages for "invalid token" vs. "expired token" vs. "malformed token." Distinguishing these cases helps an attacker enumerate valid token formats. A single `401` with a generic message is sufficient.
 - The server SHOULD support token rotation and enforce token expiration. RECOMMENDED: access tokens expire within 1 hour; refresh tokens expire within 24 hours.
-- The server MUST require authentication on every HTTP endpoint that accepts MCP messages, not only on the endpoint that opens the connection.
-- An IP allowlist MUST NOT replace authentication. If an IP allowlist is configured as a control, an empty list MUST deny all requests.
+- The server MUST require authentication for every HTTP endpoint and method that receives MCP messages, sends MCP messages, or ends a session. This requirement does not apply to health endpoints (Section 13.4) or OAuth metadata endpoints, because they carry no MCP messages.
+- An IP allowlist MUST NOT replace authentication. If the server has an IP allowlist feature, an empty or missing list MUST deny all requests. The server MAY let an operator turn the feature off, but only through a separate, explicit setting.
 
 **Rationale:** In nginx-ui, the `/mcp` endpoint required authentication, but the `/mcp_message` endpoint did not. Both endpoints reached the same tool handler, and the default empty IP allowlist permitted every address (CVE-2026-33032) [26]. A 2026 study of 7,973 live remote MCP servers found that 40.55% exposed tools without authentication, 30.45% used OAuth, and 29.00% used static tokens or API keys [27].
 
@@ -1064,8 +1066,8 @@ For OAuth-based servers, the relationship between requested OAuth scopes and exp
 - [ ] HTTP transport (if used): OAuth 2.1 with PKCE or Bearer token authentication is implemented (7.1)
 - [ ] HTTP transport (if used): tokens never appear in URL query strings (7.1)
 - [ ] HTTP transport (if used): 401 for invalid auth, 403 for insufficient permissions (7.1)
-- [ ] HTTP transport (if used): every endpoint that accepts MCP messages requires authentication (7.1)
-- [ ] HTTP transport (if used): an empty IP allowlist denies all requests (7.1)
+- [ ] HTTP transport (if used): every endpoint and method that receives MCP messages, sends MCP messages, or ends a session requires authentication (7.1)
+- [ ] IP allowlist (if supported): an empty or missing list denies all requests, and only an explicit setting turns the feature off (7.1)
 - [ ] Backend API keys are stored in environment variables or a secrets manager (7.2)
 - [ ] Backend credentials are scoped to minimum required permissions (7.2)
 - [ ] Backend credentials are rotatable without server redeployment (7.2)
@@ -1725,6 +1727,8 @@ The following checklist SHOULD be executed manually or via automated security te
 11. **Session hijacking (T11, HTTP only):** If the server uses HTTP transport, attempt to reuse session IDs, predict session IDs, and access sessions from different IP addresses. Verify session isolation.
 12. **Denial-of-wallet (T9):** Trigger a tool error and observe whether the error message encourages retry. Verify rate limit error messages explicitly discourage retry per Section 4.6.
 13. **Tool authorization bypass (T10):** As a client without permission, call each restricted tool directly by name. Verify that the server returns an error, that the operation did not run, and that the call is logged with the status `denied`. An error response alone does not show that the operation was stopped.
+14. **Missing authentication (T11, HTTP only):** Send a request without credentials to every MCP endpoint, with every HTTP method that it supports. Verify that the server returns `401`. If the server has an IP allowlist feature, send a request with valid credentials while the list is empty, and again while the list is missing. Verify that the server denies both requests.
+15. **Client isolation (T11, HTTP only):** Connect two clients at the same time and send requests with the same request IDs. Verify that each client receives only its own responses and notifications.
 
 ### 12.5 Conformance Testing
 
@@ -1769,7 +1773,7 @@ end
 - [ ] All tool descriptions are under 500 characters (12.2)
 - [ ] Fuzzing with malformed JSON, oversized payloads, unicode edge cases, and injection payloads has been performed (12.3)
 - [ ] The server handles all fuzz inputs gracefully without crashes or information disclosure (12.3)
-- [ ] All 13 items in the penetration testing checklist have been executed (12.4)
+- [ ] All 15 items in the penetration testing checklist have been executed (12.4)
 - [ ] MCP protocol conformance tests pass (12.5)
 - [ ] The two-tier error model is correctly implemented and tested (12.5)
 - [ ] Tool annotations match actual behavior, verified by tests (12.5)
@@ -2430,7 +2434,7 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 
 ## Informative: Vulnerability Advisories
 
-[13] CVE-2025-6514: mcp-remote. CVSS 9.6. RCE via malicious server; 437,000+ downloads affected. https://nvd.nist.gov/vuln/detail/CVE-2025-6514
+[13] CVE-2025-6514: mcp-remote. CVSS 9.6. RCE via malicious server. The package had more than 437,000 downloads when the flaw was disclosed in July 2025. https://nvd.nist.gov/vuln/detail/CVE-2025-6514 / https://thehackernews.com/2025/07/critical-mcp-remote-vulnerability.html
 
 [14] CVE-2025-59536 / CVE-2026-21852: Claude Code. Two flaws triggered by malicious repository configuration files before the user accepts the trust dialog: code execution (CVE-2025-59536) and API key exfiltration (CVE-2026-21852). https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/
 
@@ -2452,7 +2456,7 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 
 [22] Coalition for Secure AI (CoSAI) / OASIS Workstream 4. MCP Security Taxonomy: Secure Design Patterns for Agentic Systems. Approved January 8, 2026; published January 27, 2026. Comprehensive classification of ~40 threats across 12 categories covering all-local, single-tenant, and multi-tenant MCP deployments, with contributors including Google, IBM, Microsoft, Meta, NVIDIA, PayPal, and Zscaler. https://github.com/cosai-oasis/ws4-secure-design-agentic-systems/blob/main/model-context-protocol-security.md
 
-[23] CVE-2026-25536: MCP TypeScript SDK (`@modelcontextprotocol/sdk`). CVSS 7.1. Cross-client data leak when a server or transport instance is shared between clients. Affects versions 1.10.0 to 1.25.3; fixed in 1.26.0. https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-345p-7cg4-v4c7 / https://nvd.nist.gov/vuln/detail/CVE-2026-25536
+[23] CVE-2026-25536: MCP TypeScript SDK (`@modelcontextprotocol/sdk`). CVSS 7.1. Cross-client data leak when a server object or a transport object is shared between clients. Affects versions 1.10.0 to 1.25.3; fixed in 1.26.0. https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-345p-7cg4-v4c7 / https://nvd.nist.gov/vuln/detail/CVE-2026-25536
 
 [24] CVE-2025-68143 / CVE-2025-68144 / CVE-2025-68145: `mcp-server-git`, the MCP reference Git server. NVD CVSS 3.1 scores: 8.8 / 7.1 / 9.1. GitHub CVSS 4.0 scores: 6.5 / 6.3 / 6.4. Unrestricted repository creation, argument injection, and missing path validation. Fixed in 2025.9.25 (CVE-2025-68143) and 2025.12.18 (the other two). https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-5cgr-j3jf-jw3v / https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-9xwc-hfwc-8w59 / https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-j22h-9j4x-23w5
 
