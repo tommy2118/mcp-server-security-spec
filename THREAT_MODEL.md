@@ -521,14 +521,12 @@ This downloads and executes a reverse shell, giving the attacker persistent acce
 **Proper mitigation in Ruby:**
 
 ```ruby
-require 'shellwords'
+require 'open3'
 
 def call(pattern:)
-  # Option 1: Escape shell arguments
-  result = `grep #{Shellwords.escape(pattern)} /var/log/app.log`
-
-  # Option 2 (preferred): Avoid the shell entirely
-  result, status = Open3.capture2("grep", pattern, "/var/log/app.log")
+  # The array form starts grep without a shell. -e keeps a pattern such as
+  # -f/etc/passwd from being read as an option
+  result, _status = Open3.capture2("grep", "-e", pattern, "/var/log/app.log")
 
   { content: result }
 end
@@ -549,10 +547,11 @@ end
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Never pass tool parameters to `system()`, `exec()`, backticks, or `%x{}` | Section 3.6 |
-| If shell execution is unavoidable, use `Open3.capture2` or `Process.spawn` with array arguments (bypasses the shell) | Section 3.6 |
-| Apply `Shellwords.escape` as a defense-in-depth measure when shell invocation cannot be avoided | Section 3.6 |
-| Audit all tool implementations for shell invocation patterns | Section 3.6 |
+| Never pass tool parameters to `system()`, `exec()`, backticks, or `%x{}` | Section 3.5 |
+| If shell execution is unavoidable, use `Open3.capture2` or `Process.spawn` with array arguments (bypasses the shell) | Section 3.5 |
+| Apply `Shellwords.escape` as a defense-in-depth measure when shell invocation cannot be avoided | Section 3.5 |
+| Keep tool parameters from being read as command options. Pass them after the flag that takes a value (`grep -e`) or after `--`, or refuse values that start with `-` | Section 15.4 |
+| Audit all tool implementations for shell invocation patterns | Section 3.5 |
 
 ### Thin Adapter Status
 

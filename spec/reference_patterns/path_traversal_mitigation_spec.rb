@@ -3,12 +3,8 @@ RSpec.describe "THREAT_MODEL.md section 6 path traversal mitigation" do
 
   subject(:tool) { Object.new.extend(ReferencePattern.defining(:call, document: section)) }
 
-  # Several samples in the threat model define call, so only this section is searched.
   # The sample names /projects as its root; the temporary root takes its place.
-  let(:section) do
-    threat_model = File.read(File.expand_path("../../THREAT_MODEL.md", __dir__), encoding: "UTF-8")
-    threat_model[/^## 6\. .*?(?=^## 7\. )/m].sub('"/projects"', root.inspect)
-  end
+  let(:section) { ThreatModel.section(6).sub('"/projects"', root.inspect) }
 
   it "returns the content of a file inside the root" do
     write_file("data", "lesson.txt")
