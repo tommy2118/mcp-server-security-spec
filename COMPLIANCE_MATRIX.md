@@ -3,7 +3,7 @@
 **Date:** 2026-03-29
 **Spec Version:** 0.1.0
 
-This matrix maps official MCP specification requirements to the MCP Server Security Specification (SPEC.md) and tracks compliance status for thin adapter servers (servers that proxy to a backend API with no shell, filesystem, or code evaluation surface).
+This matrix maps official MCP specification requirements (version 2026-07-28, and earlier versions where a line says so) to the MCP Server Security Specification (SPEC.md) and tracks compliance status for thin adapter servers (servers that proxy to a backend API with no shell, filesystem, or code evaluation surface).
 
 ---
 
@@ -30,9 +30,10 @@ This matrix maps official MCP specification requirements to the MCP Server Secur
 |----------------------|--------|-----------|---------------------|-------|
 | Validate `Origin` header (HTTP transport) | MCP Spec: Transport | 6.2 | N/A | Stdio-only servers do not expose HTTP endpoints. |
 | Bind to localhost for local HTTP servers | MCP Spec: Transport | 6.2 | N/A | Stdio-only servers do not expose HTTP endpoints. |
-| Use cryptographically secure session IDs | MCP Spec: Transport | 6.2 | N/A | Stdio-only servers do not use session IDs. |
-| Include `Mcp-Session-Id` header in responses | MCP Spec: Transport | 6.2 | N/A | Stdio-only servers do not use session IDs. |
-| Implement session expiration | MCP Spec: Transport | 6.2 | N/A | Stdio-only servers do not use session IDs. |
+| Do not rely on earlier requests over the same connection | MCP Spec: Base Protocol | 6.1, 6.2 | Not assessed | Applies to stdio and HTTP servers. |
+| Use cryptographically secure session IDs | MCP Spec: Transport | Appendix B.2 | N/A | Applies only to HTTP servers that accept a protocol version earlier than MCP 2026-07-28 and assign session IDs. |
+| Include `Mcp-Session-Id` header in the `initialize` response | MCP Spec: Transport | Appendix B.2 | N/A | Applies only to HTTP servers that accept a protocol version earlier than MCP 2026-07-28 and assign session IDs. |
+| Implement session expiration | This specification | Appendix B.2 | N/A | Applies only to HTTP servers that accept a protocol version earlier than MCP 2026-07-28 and assign session IDs. |
 | Use TLS in production | MCP Spec: Transport | 6.2, 8.3 | Implemented | HTTPS enforced for backend connections via startup validation. |
 | Stdio: read from stdin, write to stdout only | MCP Spec: Transport | 6.1 | Compliant | Clean stdio setup in server entrypoint. |
 | Stdio: no network listeners | MCP Spec: Transport | 6.1 | Compliant | No HTTP ports or sockets opened. |

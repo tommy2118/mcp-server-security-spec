@@ -14,7 +14,7 @@ The primary system under analysis is a **thin adapter MCP server** -- one that e
 ### Scope
 
 - Thin adapter MCP servers (servers that proxy to a backend API)
-- The MCP protocol itself (specification version 2025-03-26)
+- The MCP protocol itself (specification version 2026-07-28, and earlier versions where an entry says so)
 - The interaction between Claude Desktop/Claude Code (MCP clients) and MCP servers
 - Upstream dependencies (the MCP SDK, transitive packages)
 
@@ -796,7 +796,7 @@ This threat is mitigated to the extent that the backend API enforces row-level s
 
 ### Description
 
-The MCP specification's HTTP transport (Streamable HTTP, and the deprecated HTTP+SSE) uses session IDs to correlate requests from a single client. The specification has been criticized for design decisions that increase session hijacking risk:
+MCP 2026-07-28 has no protocol sessions. In earlier protocol versions, the HTTP transport (Streamable HTTP, and the deprecated HTTP+SSE) can use session IDs to correlate requests from a single client. A server that still accepts those versions is exposed to session hijacking. The earlier design has been criticized for design decisions that increase session hijacking risk:
 
 1. **Session IDs in URLs.** Some MCP client/server implementations pass session IDs as URL query parameters, making them visible in server logs, proxy logs, browser history, and Referer headers.
 2. **Predictable session IDs.** Implementations that generate session IDs using sequential counters, timestamps, or weak random number generators.
@@ -829,20 +829,21 @@ This section also covers two related failures of the HTTP transport. In the firs
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Use session IDs in headers (e.g., `Mcp-Session-Id`), never in URLs | Section 3.4 |
-| Generate session IDs using cryptographically secure random number generators (e.g., `SecureRandom.uuid`) | Section 3.4 |
-| Bind sessions to client identity (IP, TLS client certificate, or OAuth token) | Section 3.4 |
-| Implement session expiration and idle timeout | Section 3.4 |
-| Keep the routing data of each session, or of each request if the server does not use sessions, separate | Section 6.2 |
-| Require authentication for every HTTP endpoint and method that receives MCP messages, sends MCP messages, or ends a session | Section 7.1 |
+| Use session IDs in headers (e.g., `Mcp-Session-Id`), never in URLs | Appendix B.2 |
+| Generate session IDs using cryptographically secure random number generators (e.g., `SecureRandom.uuid`) | Appendix B.2 |
+| Do not accept a session ID as proof of identity; authenticate every request | Section 6.2, Appendix B.1 |
+| Bind each session to the user who started it | Appendix B.2 |
+| Implement session expiration and idle timeout | Appendix B.2 |
+| Keep the routing data of each request separate, and of each session if the server uses sessions | Section 6.2, Appendix B.1 |
+| Require authentication for every HTTP endpoint and method that receives MCP messages, sends MCP messages, or ends a session | Section 7.1, Appendix B.1 |
 | Deny all requests when an IP allowlist is empty or missing | Section 7.1 |
-| For stdio transport: session management is not applicable (single client per process) | Section 3.1 |
+| For stdio transport: session management is not applicable (single client per process) | Section 6.1 |
 
 ### Thin Adapter Status
 
 **NOT APPLICABLE.** Thin adapter servers using stdio transport have no HTTP endpoints, no session IDs, and no network-accessible attack surface. The MCP server process communicates exclusively through stdin/stdout with a single LLM client process.
 
-This threat becomes relevant when deploying an MCP server over HTTP/SSE transport.
+This threat becomes relevant when deploying an MCP server over HTTP. Session hijacking itself applies only if the server accepts a protocol version earlier than MCP 2026-07-28.
 
 ---
 

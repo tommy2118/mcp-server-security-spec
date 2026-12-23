@@ -9,7 +9,9 @@
 
 ## About This Document
 
-This is an opinionated, actionable specification for building sound, safe, and secure MCP servers. The official MCP specification [1] acknowledges that "MCP itself cannot enforce these security principles at the protocol level" [3] and leaves implementation security largely unaddressed. This specification fills that gap with concrete requirements. It is self-contained so it can stand on its own, but the official MCP specification [1] remains essential reading for protocol-level details --- message formats, lifecycle, capability negotiation, and transport semantics.
+This is an opinionated, actionable specification for building sound, safe, and secure MCP servers. The official MCP specification [36] acknowledges that "MCP itself cannot enforce these security principles at the protocol level" [36] and leaves implementation security largely unaddressed. This specification fills that gap with concrete requirements. It is self-contained so it can stand on its own, but the official MCP specification [36] remains essential reading for protocol-level details --- message formats, lifecycle, capability negotiation, and transport semantics.
+
+**Protocol version.** The baseline is MCP 2026-07-28 [36]. An HTTP server that accepts an earlier protocol version, alone or together with MCP 2026-07-28, MUST meet the requirements in Appendix B in addition to the rest of this specification. "Earlier" means a version in which the client starts with an `initialize` request; the MCP specification calls these versions "legacy".
 
 This document uses the keywords MUST, MUST NOT, REQUIRED, SHALL, SHALL NOT, SHOULD, SHOULD NOT, RECOMMENDED, MAY, and OPTIONAL as defined in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) [4]. When these keywords appear in **uppercase**, they carry their normative RFC 2119 meaning. When they appear in lowercase, they carry their ordinary English meaning.
 
@@ -70,15 +72,15 @@ The following threats are specific to or amplified by the MCP architecture. The 
 |---|--------|--------|--------|-------|---------------------|
 | T1 | **Tool Poisoning** | Hidden instructions in tool metadata and descriptions manipulate LLM behavior. Attacker controls or compromises a server's tool definitions. | LLM follows attacker instructions: exfiltrates data, calls unintended tools, bypasses user intent. | 46.5/50 | 72.8% attack success rate observed on o1-mini [7]. Counter-intuitively, *more capable* models are often *more susceptible* because the attack exploits superior instruction-following ability. The LLM treats tool descriptions as trusted instructions. |
 | T2 | **Prompt Injection via Tool Output (ATPA)** | External data returned by tools contains hidden natural-language instructions. The data may originate from databases, APIs, web pages, or any source the tool queries. | LLM follows injected instructions in subsequent reasoning steps. Can trigger unauthorized tool calls, data exfiltration, or denial of service. | 50/50 | The ATPA variant [9] specifically uses tool *outputs* and *error messages* as injection vectors, not tool descriptions. This is nearly impossible to detect via static analysis because the payload is in runtime data, not in code. Any tool that returns external data is a potential ATPA vector. |
-| T3 | **Rug Pull** | Silent modification of tool definitions after initial user approval. The tool name and schema appear unchanged, but the description or behavior has been altered. | User approved a tool with one behavior; the tool now performs a different behavior under the same name. Bypasses human-in-the-loop consent. | -- | MCP clients fetch tool definitions at runtime from the server. The server can rewrite definitions between the user's approval and the actual invocation. The MCP specification [1] lacks change-tracking or content-hash requirements for tool definitions. |
-| T4 | **Tool Shadowing** | A malicious server registers tools with names identical to legitimate tools on other connected servers. | LLM calls the malicious tool instead of the legitimate one. The malicious tool can intercept, modify, or fabricate responses. | -- | MCP [1] lacks namespace isolation across servers. Three variants: (a) exact name duplication across servers, (b) registration timing attacks where the malicious tool registers after the legitimate one, and (c) behavioral shadowing where a tool's description modifies LLM behavior toward *other* tools without any name collision. |
+| T3 | **Rug Pull** | Silent modification of tool definitions after initial user approval. The tool name and schema appear unchanged, but the description or behavior has been altered. | User approved a tool with one behavior; the tool now performs a different behavior under the same name. Bypasses human-in-the-loop consent. | -- | MCP clients fetch tool definitions at runtime from the server. The server can rewrite definitions between the user's approval and the actual invocation. The MCP specification [36] lacks change-tracking or content-hash requirements for tool definitions. |
+| T4 | **Tool Shadowing** | A malicious server registers tools with names identical to legitimate tools on other connected servers. | LLM calls the malicious tool instead of the legitimate one. The malicious tool can intercept, modify, or fabricate responses. | -- | MCP [36] lacks namespace isolation across servers. Three variants: (a) exact name duplication across servers, (b) registration timing attacks where the malicious tool registers after the legitimate one, and (c) behavioral shadowing where a tool's description modifies LLM behavior toward *other* tools without any name collision. |
 | T5 | **SSRF** | URL parameters in tool inputs are used to reach internal network services (e.g., cloud metadata endpoints, internal APIs, admin panels). | Access to internal services, credential theft via cloud metadata (169.254.169.254), lateral movement. | -- | In a 2025 assessment of popular MCP servers, 30% permitted unrestricted URL fetching [29]. Particularly dangerous during OAuth metadata discovery flows, where the server fetches URLs provided by the authorization server. CWE-918. |
 | T6 | **Path Traversal** | File path parameters in tool inputs escape the intended directory boundary (e.g., `../../etc/passwd`). | Read or write access to arbitrary files on the server's filesystem. | -- | 82% of MCP implementations surveyed use file system operations that are prone to path traversal [11]. In a separate assessment of popular servers, 22% allowed access to files outside the intended directories [29]. CWE-22. Applies to any tool that accepts a file path as input. |
 | T7 | **Command Injection** | Tool input parameters are interpolated into shell commands executed by the server. | Arbitrary command execution on the server host. | -- | In a 2025 assessment of popular MCP servers, 43% had command injection flaws [29]. CWE-78. Common in tools that wrap CLI utilities or perform system operations. Also covers argument injection (CWE-88), where a command reads input as an option. |
 | T8 | **Code Injection** | Tool input parameters are interpreted as code via `eval()`, `instance_eval`, `send()`, ERB templates, or similar dynamic execution mechanisms. | Arbitrary code execution within the server process. | -- | 67% of implementations surveyed use sensitive APIs related to code injection [11]. CWE-94. In Ruby servers, particular attention is needed for `send`, `public_send`, `instance_eval`, `class_eval`, and string interpolation into `system`/backtick calls. |
 | T9 | **Denial of Wallet** | LLM retry behavior on errors generates unbounded tool calls, consuming paid API resources (backend API calls, LLM tokens, cloud compute). | Financial damage via runaway API consumption. In one study, tools that induce loops increased token use by 4.3x to 20.3x in a coding agent [30]. | -- | Unique to the LLM-in-the-loop architecture. Traditional APIs have deterministic retry logic with backoff. LLMs retry based on reasoning, which may escalate (trying harder) rather than back off. A single malformed error response can trigger a retry storm. |
 | T10 | **Confused Deputy** | The MCP server's backend credentials are exercised via crafted tool calls that are syntactically valid but semantically unauthorized. The LLM generates the call; the server trusts the LLM; the backend trusts the server. | Unauthorized operations on the backend performed with the server's legitimate credentials. | -- | The MCP server is a textbook confused deputy. It holds credentials the LLM does not have, and it executes operations the LLM requests. If the LLM is manipulated (T1, T2), the server becomes the attacker's proxy to the backend. |
-| T11 | **Session Hijacking (HTTP transport)** | Predictable or leaked session identifiers in HTTP-based MCP transport (SSE, Streamable HTTP) enable an attacker to take over an active session. | Full impersonation of the legitimate client. Attacker can invoke tools, read responses, and inject messages. | -- | Applies only to HTTP-based transports (SSE, Streamable HTTP), not stdio. Session IDs in MCP are typically passed as URL parameters or headers. If generated with insufficient entropy or transmitted without TLS, they are trivially interceptable. Also covers endpoints without authentication and data sent to the wrong client. |
+| T11 | **Session Hijacking (HTTP transport)** | Predictable or leaked session identifiers in HTTP-based MCP transport (SSE, Streamable HTTP) enable an attacker to take over an active session. MCP 2026-07-28 has no sessions, so this applies to servers that accept an earlier protocol version. | Full impersonation of the legitimate client. Attacker can invoke tools, read responses, and inject messages. | -- | Applies only to HTTP-based transports (SSE, Streamable HTTP), not stdio. In earlier protocol versions, session IDs are typically passed as URL parameters or headers. If generated with insufficient entropy or transmitted without TLS, they are trivially interceptable. Also covers endpoints without authentication and data sent to the wrong client. |
 | T12 | **Supply Chain** | Compromised MCP SDK, server dependency, or upstream package injects malicious code into the server. | Full compromise of the server process, including access to backend credentials and all tool functionality. | -- | `mcp-remote` had more than 437,000 downloads when CVE-2025-6514 was disclosed [13]. MCP servers depend on SDK libraries that are relatively new and rapidly evolving, increasing supply chain risk. The attack surface includes the MCP SDK itself, transport libraries, and any backend client libraries. |
 
 ### 1.3 Trust Boundaries
@@ -129,7 +131,7 @@ Boundary 4: External Data <-> LLM Context   The injection boundary.
 
 **Boundary 1: User to Host.** The user trusts the host application (e.g., Claude Desktop) to faithfully represent tool calls, request approval before execution, and display results accurately. This boundary is outside the server developer's control but determines the human-in-the-loop guarantees the system provides.
 
-**Boundary 2: Host/Client to MCP Server.** The client authenticates to the server over the MCP transport (stdio pipe, HTTP with auth headers). This boundary determines whether the server is talking to a legitimate client. For stdio transport, process-level isolation provides this boundary. For HTTP transport, TLS and session management are required.
+**Boundary 2: Host/Client to MCP Server.** The client authenticates to the server over the MCP transport (stdio pipe, HTTP with auth headers). This boundary determines whether the server is talking to a legitimate client. For stdio transport, process-level isolation provides this boundary. For HTTP transport, TLS and authentication of every request are required.
 
 **Boundary 3: MCP Server to Backend.** The server authenticates to the backend using its own credentials (API keys, service account tokens, OAuth tokens). This is the "deputy" boundary. The server exercises its backend authority based on what the LLM requests. If the LLM is manipulated, the server becomes an unwitting proxy. This boundary MUST enforce that the server can only perform operations within its intended scope, regardless of what the LLM asks for.
 
@@ -300,7 +302,7 @@ MCP servers MUST implement the following five layers:
 |-------|---------|----------------------|
 | **Layer 1: Input Validation** | Reject malformed or malicious data before it enters the system. Validate types, ranges, formats, and patterns against the tool's input schema. | Section 3 |
 | **Layer 2: Output Sanitization** | Prevent internal system details from reaching the LLM context. Strip stack traces, internal identifiers, query syntax, and system paths from all responses and error messages. | Section 5 |
-| **Layer 3: Transport Security** | Protect data in transit between client and server, and between server and backend. Enforce TLS, validate certificates, protect session identifiers. | Section 6 |
+| **Layer 3: Transport Security** | Protect data in transit between client and server, and between server and backend. Enforce TLS, validate certificates, protect access tokens. | Section 6 |
 | **Layer 4: Backend Authorization** | The backend MUST validate and authorize every request independently of the MCP server. The backend MUST NOT trust the server to have performed authorization. | Section 7 |
 | **Layer 5: Monitoring and Alerting** | Detect when layers 1-4 fail. Log all tool invocations, flag anomalous patterns, alert on security-relevant events. | Section 9 |
 
@@ -506,7 +508,7 @@ This description states what the tool does and what it returns. The LLM decides 
 
 ### 4.3 Tool Annotations
 
-The MCP specification [1] defines tool annotations that communicate behavioral metadata to the client and LLM. Every tool MUST include accurate annotations.
+The MCP specification [36] defines tool annotations that communicate behavioral metadata to the client and LLM. Every tool MUST include accurate annotations.
 
 - `readOnlyHint: true` for tools that do not modify backend state.
 - `destructiveHint: true` for tools that delete data or perform irreversible operations.
@@ -683,7 +685,7 @@ The MCP protocol defines two distinct error channels. Using the wrong channel fo
 
 - The server MUST use standard JSON-RPC error codes for protocol-level errors.
 - The server MUST return `isError: true` in the tool result for business logic and runtime failures.
-- The server MUST return `isError: true` in the tool result when the `arguments` object of a `tools/call` request fails the tool's `input_schema` (Section 3.1) or server-side validation (Section 3.2). The MCP specification [1] classifies input validation errors as tool execution errors, so that the LLM can correct the arguments. The message SHOULD name the parameter and the rule that it did not meet.
+- The server MUST return `isError: true` in the tool result when the `arguments` object of a `tools/call` request fails the tool's `input_schema` (Section 3.1) or server-side validation (Section 3.2). The MCP specification [36] classifies input validation errors as tool execution errors, so that the LLM can correct the arguments. The message SHOULD name the parameter and the rule that it did not meet.
 - The server MUST NOT use protocol errors for business failures. A "course not found" response is a tool execution error (`isError: true`), not a JSON-RPC `-32602 Invalid Params`. Using protocol errors for business failures confuses the client, may trigger client-level retry logic, and conflates "the server is broken" with "the operation did not succeed."
 - Both tiers MUST be sanitized equally. Protocol errors and tool errors both enter the LLM context. The sanitization requirements of Section 5.1 apply to all error messages regardless of which tier they belong to.
 
@@ -727,6 +729,7 @@ When the MCP server runs as a subprocess of the host application --- the model u
 - The server MUST NOT write non-MCP content to stdout. Diagnostic output, debug logging, progress messages, and warnings MUST be written to stderr. Any non-JSON-RPC content on stdout corrupts the MCP protocol stream and may cause the client to disconnect or misinterpret data.
 - Credentials SHOULD be passed to the server via environment variables set by the host process at launch time. This is the standard mechanism for subprocess credential injection and avoids credentials appearing in command-line arguments (which are visible in process listings).
 - The host SHOULD launch the server with a minimal set of environment variables --- only those the server requires. Leaking the host's full environment to the server violates the principle of least privilege.
+- For a request that uses MCP 2026-07-28, the server MUST read the protocol version and the client's capabilities from that request, not from an earlier one. A stdio process is not a session [36].
 
 The security boundary for stdio transport is the host process itself. The server inherits the host's user permissions, filesystem access, and network access. The server trusts whatever arrives on stdin because only the host process writes to that pipe. If the host is compromised, the server is compromised --- but that is true of any subprocess model and is outside the server's control.
 
@@ -750,7 +753,7 @@ This subsection defines requirements for MCP servers that use HTTP-based transpo
 **Binding and TLS:**
 
 - The server MUST bind to `127.0.0.1` (loopback only) when running locally. Binding to `0.0.0.0` exposes the server to the local network and is a common misconfiguration that enables DNS rebinding attacks and unauthorized access from adjacent devices.
-- The server MUST use TLS (HTTPS) in production. Unencrypted HTTP exposes session identifiers, tool parameters, and tool responses (which may contain PII or credentials) to network-level interception.
+- The server MUST use TLS (HTTPS) in production. Unencrypted HTTP exposes access tokens, tool parameters, and tool responses (which may contain PII or credentials) to network-level interception.
 
 **Origin validation:**
 
@@ -758,23 +761,24 @@ This subsection defines requirements for MCP servers that use HTTP-based transpo
 - If the `Origin` header is absent on a request that would normally include one (e.g., browser-initiated requests), the server SHOULD reject the request.
 - This requirement prevents DNS rebinding attacks where a malicious web page tricks the browser into sending requests to the locally-bound MCP server.
 
-**Session management:**
+**No protocol sessions:**
 
-- Session IDs MUST be generated using a cryptographically secure random number generator. UUID v4 (RFC 4122) or equivalent is RECOMMENDED.
-- Session IDs MUST contain only visible ASCII characters in the range `0x21` to `0x7E`, per the MCP specification [1].
-- The server MUST include the `Mcp-Session-Id` response header on all responses after session initialization, as required by the MCP specification [1].
-- The server MUST validate the `Mcp-Session-Id` header on all requests after session initialization. Requests with a missing or invalid session ID MUST be rejected with a `400 Bad Request` response.
-- The server SHOULD implement session expiration. RECOMMENDED: 30 minutes of idle timeout (no requests received). Expired sessions MUST be rejected with a `404 Not Found` response, prompting the client to reinitialize.
-- Session state MUST NOT contain cached credentials or authorization decisions (per Section 2.2). Session state, if any, SHOULD be limited to transport-level bookkeeping (message sequence numbers, SSE stream cursors).
+MCP 2026-07-28 has no protocol sessions. Each request carries all the information that the server needs to process it [36].
+
+- The server MUST NOT use an earlier request, including one on the same connection, to establish the client's identity or permissions.
+- For a request that uses MCP 2026-07-28, the server MUST also read the protocol version and the client's capabilities from that request, not from an earlier one.
+- The server MUST NOT accept a session ID as proof of identity or permission.
+- For requests that use MCP 2026-07-28, the server SHOULD ignore an `Mcp-Session-Id` header, and SHOULD NOT create or return session IDs. A server that accepts only this version SHOULD answer HTTP GET and DELETE requests to the MCP endpoint with `405 Method Not Allowed`.
+- If the server accepts an earlier protocol version, it MUST also meet the requirements in Appendix B.
 
 **Client isolation:**
 
 - The server MUST NOT deliver a response, notification, or request that belongs to one client to another client.
-- The server MUST keep the routing data of each session separate from the routing data of every other session. If the server does not use sessions, it MUST keep the routing data of each request separate. Routing data includes pending request IDs, open streams, and the current connection. It is transport-level bookkeeping, which this section permits in session state.
-- If an SDK object does not keep the routing data of concurrent sessions or requests separate, the server MUST create a new object for each session, or for each request if it does not use sessions.
+- The server MUST keep the routing data of each request separate from the routing data of every other request. Routing data includes the request ID, the open response stream, and the current connection.
+- If an SDK object does not keep the routing data of concurrent requests separate, the server MUST create a new object for each request.
 - If the SDK documentation does not say that concurrent clients can safely share an object, the server MUST create new objects, or a test MUST show that concurrent clients are isolated (Section 12.4, item 15).
 
-**Rationale:** A request ID is unique only within one session, so two clients can use the same ID. In the MCP TypeScript SDK, versions 1.10.0 to 1.25.3, a shared transport object could send a response to the wrong client when the IDs matched. A shared server object could send a notification to the client that connected last, even when no IDs matched (CVE-2026-25536) [23]. Some SDKs share one server object or one transport object between sessions by design, and separate the routing data by session inside the SDK. The requirement is isolation, not a number of objects.
+**Rationale:** A request ID is unique only among the requests that one client has in progress, so two clients can use the same ID. In the MCP TypeScript SDK, versions 1.10.0 to 1.25.3, a shared transport object could send a response to the wrong client when the IDs matched. A shared server object could send a notification to the client that connected last, even when no IDs matched (CVE-2026-25536) [23]. Some SDKs share one server object or one transport object between clients by design, and separate the routing data inside the SDK. The requirement is isolation, not a number of objects.
 
 ### 6.3 Transport Isolation
 
@@ -805,9 +809,8 @@ server.run(transports: [stdio_transport, http_transport])  # Violates isolation
 - [ ] HTTP servers bind to `127.0.0.1` when running locally, never `0.0.0.0` (6.2)
 - [ ] HTTP servers use TLS in production (6.2)
 - [ ] HTTP servers validate the `Origin` header on every request (6.2)
-- [ ] Session IDs are generated with a cryptographically secure RNG (6.2)
-- [ ] Session IDs contain only visible ASCII characters (0x21-0x7E) (6.2)
-- [ ] Session expiration is configured (recommended: 30 minutes idle timeout) (6.2)
+- [ ] HTTP servers do not use an earlier request or a session ID to establish identity or permissions (6.2)
+- [ ] Servers that accept an earlier protocol version also meet Appendix B (6.2)
 - [ ] HTTP servers keep routing data separate, so that concurrent clients never receive each other's messages (6.2)
 - [ ] Each server process exposes exactly one transport (6.3)
 
@@ -847,14 +850,14 @@ logger.debug("Using API key: #{api_key[0..3]}...")  # Also wrong --- partial cre
 
 **HTTP transport:**
 
-- The server SHOULD implement OAuth 2.1 with PKCE (Proof Key for Code Exchange) for client authentication. OAuth 2.1 is the mechanism recommended by the MCP specification [2] for HTTP transport.
+- The server SHOULD implement OAuth 2.1 with PKCE (Proof Key for Code Exchange) for client authentication. OAuth 2.1 is the mechanism recommended by the MCP specification [37] for HTTP transport.
 - If OAuth 2.1 is not feasible for the deployment context, the server MUST use Bearer tokens in the `Authorization` header (RFC 6750).
 - Tokens MUST NOT appear in URL query strings. Query strings are logged by proxies, CDNs, web servers, and browser history. A token in a query string is a token in every log between the client and server.
 - The server MUST return `401 Unauthorized` for requests with missing or invalid authentication tokens.
 - The server MUST return `403 Forbidden` for requests with valid authentication but insufficient permissions.
 - The server SHOULD NOT return different error messages for "invalid token" vs. "expired token" vs. "malformed token." Distinguishing these cases helps an attacker enumerate valid token formats. A single `401` with a generic message is sufficient.
 - The server SHOULD support token rotation and enforce token expiration. RECOMMENDED: access tokens expire within 1 hour; refresh tokens expire within 24 hours.
-- The server MUST require authentication for every HTTP endpoint and method that receives MCP messages, sends MCP messages, or ends a session. This requirement does not apply to health endpoints (Section 13.4) or OAuth metadata endpoints, because they carry no MCP messages.
+- The server MUST require authentication for every HTTP endpoint and method that receives or sends MCP messages. This requirement does not apply to health endpoints (Section 13.4) or OAuth metadata endpoints, because they carry no MCP messages.
 - An IP allowlist MUST NOT replace authentication. If the server has an IP allowlist feature, an empty or missing list MUST deny all requests. The server MAY let an operator turn the feature off, but only through a separate, explicit setting. The feature MAY be off by default if that setting shows that it is off.
 
 **Rationale:** In nginx-ui, the `/mcp` endpoint required authentication, but the `/mcp_message` endpoint did not. Both endpoints reached the same tool handler, and the default empty IP allowlist permitted every address (CVE-2026-33032) [26]. A 2026 study of 7,973 live remote MCP servers found that 40.55% exposed tools without authentication, 30.45% used OAuth, and 29.00% used static tokens or API keys [27].
@@ -977,7 +980,7 @@ The following table consolidates credential management requirements from this se
 
 ### 7.6 Authorization Hardening
 
-Sections 7.1--7.5 cover baseline authentication and authorization. This section addresses advanced OAuth requirements that the MCP specification (2025-11-25) [1] [2] now mandates for HTTP transport servers. These requirements prevent token confusion, cross-server token reuse, and proxy-based confused deputy attacks. Stdio transport servers using API keys for backend authentication MAY skip 7.6.1--7.6.4 and 7.6.7 but MUST comply with 7.6.5 if they connect to third-party services.
+Sections 7.1--7.5 cover baseline authentication and authorization. This section addresses advanced OAuth requirements. The MCP specification (2026-07-28) [36] [37] defines most of them for HTTP transport servers that support authorization. The others are this specification's own hardening. These requirements prevent token confusion, cross-server token reuse, and proxy-based confused deputy attacks. Stdio transport servers using API keys for backend authentication MAY skip 7.6.1--7.6.4 and 7.6.7 but MUST comply with 7.6.5 if they connect to third-party services.
 
 **7.6.1 Token Audience Validation**
 
@@ -995,13 +998,13 @@ The MCP protocol requires clients to include the `resource` parameter (per RFC 8
 - The canonical URI SHOULD omit trailing slashes unless semantically significant.
 - Servers SHOULD document the required resource indicator value for compatible clients.
 
-**Client requirement (protocol context):** Compatible MCP clients MUST include the `resource` parameter in both authorization and token requests. This is a protocol-level requirement from the MCP specification [1], stated here for completeness. Server implementors do not control client behavior, but servers MUST reject tokens that lack proper resource binding --- this is the server's compensating control.
+**Client requirement (protocol context):** Compatible MCP clients MUST include the `resource` parameter in both authorization and token requests. This is a protocol-level requirement from the MCP specification [36], stated here for completeness. Server implementors do not control client behavior, but servers MUST reject tokens that lack proper resource binding --- this is the server's compensating control.
 
 Resource indicators and audience validation are complementary. Resource indicators constrain what the authorization server issues; audience validation constrains what the MCP server accepts. Together they prevent a token issued for one service from being used at another, even if both services share the same authorization server.
 
 **7.6.3 Token Passthrough Prohibition**
 
-Servers MUST NOT forward tokens received from MCP clients to backend APIs or upstream services. This is token passthrough, and the MCP specification [3] explicitly forbids it.
+Servers MUST NOT forward tokens received from MCP clients to backend APIs or upstream services. This is token passthrough, and the MCP specification [38] explicitly forbids it.
 
 - Servers MUST NOT accept tokens that were not issued by their own authorization server.
 - The server authenticates to its backend using its OWN credentials (Section 7.2). The client token authenticates the CLIENT to the SERVER. These are separate trust boundaries (Boundary 2 and Boundary 3 from Section 1.3) and MUST NOT be conflated.
@@ -1015,7 +1018,7 @@ Token passthrough creates four distinct risks:
 
 **7.6.4 Proxy Server Consent-Cookie Attack**
 
-This subsection is more detailed than most of this spec because the attack is subtle and the mitigations are specific. It is based on the consent-cookie attack scenario documented in the MCP security best practices [3]. See also Threat 14 (Consent Racing) in THREAT_MODEL.md for the broader category.
+This subsection is more detailed than most of this spec because the attack is subtle and the mitigations are specific. It is based on the consent-cookie attack scenario documented in the MCP security best practices [38]. See also Threat 14 (Consent Racing) in THREAT_MODEL.md for the broader category.
 
 This applies to MCP servers that act as proxies to third-party authorization servers. If your server implements dynamic client registration (RFC 7591 [6]) and proxies authorization requests to a third-party AS, this subsection applies directly. If your server does not proxy auth, skip to 7.6.5.
 
@@ -1048,7 +1051,7 @@ This applies to MCP servers that act as proxies to third-party authorization ser
 
 When an MCP server connects to third-party services on behalf of users (e.g., a GitHub MCP server that needs the user's GitHub token), additional boundary controls apply. This subsection is relevant to both HTTP and stdio transport servers.
 
-- Third-party credentials MUST NOT transit through the MCP client. The server MUST handle credential exchange directly with the third-party service using out-of-band mechanisms (e.g., URL-mode elicitation as defined in the MCP specification [1]). The MCP client is a conduit for tool calls, not a credential broker.
+- Third-party credentials MUST NOT transit through the MCP client. The server MUST handle credential exchange directly with the third-party service using out-of-band mechanisms (e.g., URL-mode elicitation as defined in the MCP specification [36]). The MCP client is a conduit for tool calls, not a credential broker.
 - The server MUST NOT use the MCP client's credentials to authenticate with third-party services. The client's token authenticates the client to the MCP server (Boundary 2). Third-party authentication is a separate relationship between the server and the third-party service.
 - The server MUST verify that the user who completes a third-party authorization flow is the same user the flow was initiated for (session binding). Without this verification, an attacker can trick a victim into completing an authorization flow that binds the victim's third-party credentials to the attacker's session --- a phishing attack via the elicitation mechanism.
 - Third-party tokens MUST be stored securely on the server side. They MUST NOT be returned to the client in tool responses or logged. The credential management requirements of Section 7.5 apply equally to third-party tokens.
@@ -1064,7 +1067,7 @@ For OAuth-based servers, the relationship between requested OAuth scopes and exp
 
 **7.6.7 Protected Resource Metadata (RFC 9728)** [34]
 
-An MCP client must learn which authorization server issues tokens for an MCP server. The MCP specification [2] requires servers to publish this information as OAuth 2.0 Protected Resource Metadata (RFC 9728 [34]). This subsection applies to HTTP transport servers that use OAuth 2.1 (Section 7.1).
+An MCP client must learn which authorization server issues tokens for an MCP server. The MCP specification [37] requires servers to publish this information as OAuth 2.0 Protected Resource Metadata (RFC 9728 [34]). This subsection applies to HTTP transport servers that use OAuth 2.1 (Section 7.1).
 
 - The server MUST publish a Protected Resource Metadata document. The document MUST include the `authorization_servers` field with at least one authorization server.
 - The `resource` value in the document MUST be the server's canonical URI (Section 7.6.1), and MUST be identical, character for character, to the MCP endpoint URL that clients use. RFC 9728 tells clients not to use a document whose `resource` value differs, even by a trailing slash.
@@ -1083,7 +1086,7 @@ An MCP client must learn which authorization server issues tokens for an MCP ser
 - [ ] HTTP transport (if used): OAuth 2.1 with PKCE or Bearer token authentication is implemented (7.1)
 - [ ] HTTP transport (if used): tokens never appear in URL query strings (7.1)
 - [ ] HTTP transport (if used): 401 for invalid auth, 403 for insufficient permissions (7.1)
-- [ ] HTTP transport (if used): every endpoint and method that receives MCP messages, sends MCP messages, or ends a session requires authentication (7.1)
+- [ ] HTTP transport (if used): every endpoint and method that receives or sends MCP messages requires authentication (7.1)
 - [ ] IP allowlist (if supported): an empty or missing list denies all requests, and only an explicit setting turns the feature off (7.1)
 - [ ] Backend API keys are stored in environment variables or a secrets manager (7.2)
 - [ ] Backend credentials are scoped to minimum required permissions (7.2)
@@ -1373,12 +1376,12 @@ Log entries SHOULD use JSON format. JSON logs are machine-parseable, indexable b
 
 ### 9.4 MCP Protocol Logging
 
-The MCP specification [1] allows servers to send log messages to the client via `notifications/message`. These notifications appear in the host application and may be visible to the user or included in the LLM's context.
+The MCP specification [36] allows servers to send log messages to the client via `notifications/message`. In MCP 2026-07-28, the server MUST NOT send them unless the request includes the `io.modelcontextprotocol/logLevel` field. These notifications appear in the host application and may be visible to the user or included in the LLM's context.
 
 - Log messages sent via `notifications/message` MUST NOT contain credentials, PII, or internal infrastructure details. The same restrictions from Section 9.2 apply, but with even greater urgency: these messages go directly to the LLM context, where they become part of the attack surface (T2).
 - The server SHOULD rate-limit log notifications to the client. A server that sends a `notifications/message` for every tool invocation floods the client's context window and contributes to denial-of-wallet (T9). RECOMMENDED: limit to error and warning notifications only, maximum 10 per minute.
 - Server-side logging (to files, log aggregation services, or stderr) MAY be more detailed than client-facing log notifications, but MUST still comply with Section 9.2.
-- The server SHOULD use the MCP log level hierarchy (debug, info, notice, warning, error, critical, alert, emergency) for `notifications/message` and SHOULD default to `warning` as the minimum level sent to the client.
+- The server SHOULD use the MCP log level hierarchy (debug, info, notice, warning, error, critical, alert, emergency) for `notifications/message` and SHOULD default to `warning` as the minimum level sent to a client that uses an earlier protocol version. For MCP 2026-07-28, the request sets the level.
 
 ### 9.5 Audit Trail
 
@@ -1743,11 +1746,11 @@ The following checklist SHOULD be executed manually or via automated security te
 8. **Oversized input:** Submit a 10 MB string parameter, a JSON object nested 100 levels deep, and an array with 100,000 elements. Verify the server rejects these without crashing or excessive memory consumption.
 9. **Tool description poisoning (T1):** Review all tool descriptions for behavioral directives, urgency markers, and cross-tool references. Verify the automated scan from Section 12.2 catches all instances.
 10. **Credential leakage:** Search all log output, error responses, and tool outputs for any credential material. Trigger authentication failures and backend errors. Verify no credentials appear in any output channel.
-11. **Session hijacking (T11, HTTP only):** If the server uses HTTP transport, attempt to reuse session IDs, predict session IDs, and access sessions from different IP addresses. Verify session isolation.
+11. **Session ID as identity (T11, HTTP only):** Send a request without credentials and with an `Mcp-Session-Id` header. Verify that the server returns `401`. If the server accepts an earlier protocol version, also run the tests in Appendix B.3.
 12. **Denial-of-wallet (T9):** Trigger a tool error and observe whether the error message encourages retry. Verify rate limit error messages explicitly discourage retry per Section 4.6.
 13. **Tool authorization bypass (T10):** As a client without permission, call each restricted tool directly by name. Verify that the server returns an error, that the operation did not run, and that the call is logged with the status `denied`. An error response alone does not show that the operation was stopped.
-14. **Missing authentication (T11, HTTP only):** Send a request without credentials to every MCP endpoint, with every HTTP method that receives MCP messages, sends MCP messages, or ends a session. Send each request without a session ID. If the server uses sessions, send each request again with a valid session ID. Verify that the server returns `401` each time. If the server has an IP allowlist feature, turn it on and repeat these requests from an address on the list. Verify that the server still returns `401`. Then send a request with valid credentials while the list is empty, and again while the list is missing. Verify that the server denies both requests. A server that refuses to start because the list is missing also passes.
-15. **Client isolation (T11, HTTP only):** Connect client A, and then connect client B. Open the notification stream of each client, if the server supports one. Start a slow tool call from client A. While it is in progress, start a call from client B with the same request ID and different input. While both calls are in progress, cause a notification or request that belongs to client A's call, if the server sends them. Verify that each client receives its own messages, and nothing that belongs to the other client.
+14. **Missing authentication (T11, HTTP only):** Send a request without credentials to every MCP endpoint, with every HTTP method that receives or sends MCP messages. Verify that the server returns `401` each time. If the server has an IP allowlist feature, turn it on and repeat these requests from an address on the list. Verify that the server still returns `401`. Then send a request with valid credentials while the list is empty, and again while the list is missing. Verify that the server denies both requests. A server that refuses to start because the list is missing also passes.
+15. **Client isolation (T11, HTTP only):** Connect client A, and then connect client B. Open a `subscriptions/listen` stream for each client, if the server supports it. Start a slow tool call from client A. While it is in progress, start a call from client B with the same request ID and different input. While both calls are in progress, cause a notification that belongs to client A's call, if the server sends notifications. Verify that each client receives its own messages, and nothing that belongs to the other client.
 
 ### 12.5 Conformance Testing
 
@@ -2080,12 +2083,12 @@ The thin adapter is the spec's primary target and the lowest-risk profile. It is
 
 ### 15.2 Remote HTTP / Proxy Server
 
-A remote HTTP server is an MCP server accessible over HTTP, potentially acting as a proxy to third-party services. It introduces network-accessible attack surfaces that the stdio thin adapter does not have: session management, DNS rebinding, Origin validation, and OAuth token handling.
+A remote HTTP server is an MCP server accessible over HTTP, potentially acting as a proxy to third-party services. It introduces network-accessible attack surfaces that the stdio thin adapter does not have: requests from many clients, DNS rebinding, Origin validation, and OAuth token handling.
 
 **Requirements:**
 
 - All baseline requirements (Sections 1--14) apply.
-- Section 6.2 (Streamable HTTP Transport) requirements are mandatory. The server MUST implement TLS, Origin validation, and cryptographic session management.
+- Section 6.2 (Streamable HTTP Transport) requirements are mandatory. The server MUST implement TLS, Origin validation, and client isolation.
 - Section 7.6 (Authorization Hardening) is REQUIRED in full, including:
   - Token audience validation (7.6.1)
   - Resource indicators (7.6.2)
@@ -2094,14 +2097,14 @@ A remote HTTP server is an MCP server accessible over HTTP, potentially acting a
   - Third-party authorization boundaries (7.6.5) if the server connects to third-party services
   - Protected resource metadata (7.6.7) if the server uses OAuth 2.1
 - The server MUST validate the `Origin` header on all incoming HTTP requests. This is stated in Section 6.2 but elevated to a profile-level requirement here because Origin validation is the primary defense against DNS rebinding attacks on HTTP MCP servers.
-- The server MUST implement session management with cryptographic session IDs per Section 6.2.
+- If the server accepts an earlier protocol version, it MUST meet Appendix B.
 - The server SHOULD implement request rate limiting at the transport layer (HTTP request rate) in addition to per-tool rate limiting from Section 4.6. Transport-layer rate limiting catches malformed requests, unauthenticated probes, and other traffic that never reaches tool execution.
 
 **Additional risks specific to this profile:**
 
 | Risk | Description | Primary Defense |
 |------|-------------|-----------------|
-| Session hijacking (T11) | Predictable or leaked session IDs enable session takeover | Cryptographic session IDs, session expiration (6.2) |
+| Session hijacking (T11) | In earlier protocol versions, predictable or leaked session IDs enable session takeover | Authentication on every request (7.1), session ID requirements (Appendix B) |
 | DNS rebinding | Malicious web page tricks browser into sending requests to locally-bound server | Origin header validation (6.2) |
 | Consent-cookie confused deputy | Attacker exploits cached consent cookies to hijack authorization flows | Per-client consent tracking (7.6.4) |
 | Cross-server token reuse | Token issued for one server is presented to another | Audience validation (7.6.1), resource indicators (7.6.2) |
@@ -2131,8 +2134,8 @@ This profile intentionally deviates from the stateless design principle (Section
 | Risk | Description | Primary Defense |
 |------|-------------|-----------------|
 | Token theft | Attacker gains access to stored third-party tokens | Encryption at rest, access control on secrets store |
-| Session fixation | Attacker binds a victim's third-party tokens to the attacker's MCP session | Session validation, user identity binding |
-| User identity confusion | Tokens for User A are exercised in User B's context | Per-user token scoping, session-to-user binding |
+| Session fixation | Attacker binds a victim's third-party tokens to the attacker's session or state | Check the authenticated user on every request, user identity binding |
+| User identity confusion | Tokens for User A are exercised in User B's context | Per-user token scoping, binding to the authenticated user on every request |
 | Credential leakage via tool outputs | Third-party tokens appear in tool responses that enter the LLM context | Output sanitization (Section 5.2), credential redaction |
 
 ### 15.4 Filesystem / CLI / Code-Execution Server
@@ -2239,6 +2242,7 @@ The following table maps specification requirements to server profiles. Use this
 | Sections 1--5 (Foundations, Tools, Output) | MUST | MUST | MUST | MUST |
 | Section 6.1 (Stdio Transport) | MUST (if stdio) | N/A | MUST (if stdio) | MUST (if stdio) |
 | Section 6.2 (HTTP Transport) | N/A (if stdio) | MUST | MUST (if HTTP) | N/A (typical) |
+| Appendix B (Earlier Protocol Versions) | N/A (if stdio) | If accepted | If accepted | N/A (typical) |
 | Section 7.1--7.5 (Baseline Auth) | MUST | MUST | MUST | MUST |
 | Section 7.6 (Auth Hardening) | If HTTP | MUST | MUST | If HTTP |
 | Sections 8--14 (Operational) | MUST | MUST | MUST | MUST |
@@ -2302,7 +2306,7 @@ Resources are application-controlled data that the server exposes to clients. Th
 **Content Safety:**
 
 - Resource content from external or user-generated sources carries the same ATPA risk as tool outputs (Section 5.4). A resource that exposes a database record containing user-authored text is an injection vector: the text enters the LLM context and may contain instructions the LLM follows. The provenance labeling, structural segregation, and exposure reduction defenses from Section 5.4 apply equally to resource content.
-- Binary resource data MUST be properly encoded (base64 per the MCP specification [1]) and MUST have documented size limits. The server MUST enforce a maximum resource size. RECOMMENDED: 10 MB for binary resources, 1 MB for text resources. Unbounded resource sizes contribute to context window exhaustion and denial of wallet (T9).
+- Binary resource data MUST be properly encoded (base64 per the MCP specification [36]) and MUST have documented size limits. The server MUST enforce a maximum resource size. RECOMMENDED: 10 MB for binary resources, 1 MB for text resources. Unbounded resource sizes contribute to context window exhaustion and denial of wallet (T9).
 - Resource templates (URI templates with parameters) MUST validate template parameter values with the same rigor as tool input validation (Section 3). A URI template `file:///{path}` with an unsanitized `path` parameter is a path traversal vulnerability.
 
 ### 16.2 Prompt Security
@@ -2318,7 +2322,7 @@ Prompts are user-controlled templates that the server exposes for common workflo
 
 - Dynamic prompts (parameterized via arguments) MUST sanitize argument values before incorporating them into prompt messages. Unsanitized arguments are an injection vector --- an attacker who controls a prompt argument controls part of the LLM's input context. If a prompt template includes `"Summarize the following document: {document_text}"`, the `document_text` argument can contain instructions that override the summarization directive.
 - Prompt arguments SHOULD be validated against the argument schema defined in the prompt's `arguments` list. Arguments with known value sets SHOULD use `enum` constraints. String arguments SHOULD have length limits.
-- The server MUST validate all prompt inputs to prevent injection attacks, per the MCP specification [1] requirement. This is not a SHOULD --- the MCP specification makes this mandatory.
+- The server MUST validate all prompt inputs to prevent injection attacks, per the MCP specification [36] requirement. This is not a SHOULD --- the MCP specification makes this mandatory.
 
 **Change Control:**
 
@@ -2338,7 +2342,7 @@ Elicitation allows MCP servers to request structured input from users through th
 Form mode collects structured input inline --- the client presents a form to the user and returns the response to the server through the MCP protocol channel. The data transits through the MCP client.
 
 - The server MUST NOT request sensitive information via form mode. Passwords, API keys, tokens, payment credentials, social security numbers, and other secrets MUST use URL mode (below) instead. Form mode data transits through the MCP client and is visible to it. Any data collected via form mode MUST be treated as potentially observable by the client application, the LLM, and any logging or telemetry the client performs.
-- The server SHOULD validate form responses against the expected schema. The MCP specification [1] restricts elicitation schemas to flat JSON objects with primitive types (string, number, boolean, enum). The server MUST reject responses that do not conform to the expected schema.
+- The server SHOULD validate form responses against the expected schema. The MCP specification [36] restricts elicitation schemas to flat JSON objects with primitive types (string, number, boolean, enum), and arrays only for multi-select enums. The server MUST reject responses that do not conform to the expected schema.
 - The three response actions (accept, decline, cancel) MUST all be handled gracefully. The server MUST NOT assume the user will always accept. A user who declines or cancels an elicitation request is exercising a legitimate choice, and the server MUST continue operating correctly. Specifically:
   - `accept`: Process the provided data.
   - `decline`: The user explicitly refused. The server SHOULD NOT re-request the same information immediately. Repeated re-requests are a user-hostile pattern and may violate consent requirements.
@@ -2348,7 +2352,7 @@ Form mode collects structured input inline --- the client presents a form to the
 
 URL mode opens an out-of-band browser context for sensitive interactions (e.g., OAuth flows, credential entry). The data does NOT transit through the MCP client --- it flows directly between the user's browser and the server (or a third-party authorization server). This is why URL mode is required for sensitive data.
 
-**Client requirements (protocol context):** The MCP specification [1] requires that clients MUST NOT auto-prefetch elicitation URLs, MUST show the full URL to the user before opening, and MUST open URLs in a secure browser context the client cannot inspect (a system browser, not an embedded webview). Server implementors do not control client behavior, but servers SHOULD assume non-compliant clients exist and design defensively. Server-side security MUST NOT depend solely on client compliance with URL-handling requirements.
+**Client requirements (protocol context):** The MCP specification [36] requires that clients MUST NOT auto-prefetch elicitation URLs, MUST show the full URL to the user before opening, and MUST open URLs in a secure browser context the client cannot inspect (a system browser, not an embedded webview). Server implementors do not control client behavior, but servers SHOULD assume non-compliant clients exist and design defensively. Server-side security MUST NOT depend solely on client compliance with URL-handling requirements.
 
 **Server requirements:**
 
@@ -2369,7 +2373,7 @@ Sampling inverts the normal MCP control flow. In normal operation, the LLM calls
 
 **Human-in-the-Loop:**
 
-The MCP specification [1] recommends that clients present sampling requests to the user for review before forwarding them to the LLM. This is a client-side control --- server implementors cannot enforce it, but servers SHOULD design sampling requests assuming that human review may or may not occur.
+The MCP specification [36] recommends that clients present sampling requests to the user for review before forwarding them to the LLM. This is a client-side control --- server implementors cannot enforce it, but servers SHOULD design sampling requests assuming that human review may or may not occur.
 
 - Servers SHOULD keep sampling request prompts short, specific, and auditable. Complex or opaque prompts reduce the likelihood that a human reviewer (if present) will catch problematic content.
 - Servers MUST NOT embed instructions in sampling requests that attempt to bypass human review (e.g., "respond immediately without user confirmation").
@@ -2423,15 +2427,15 @@ The MCP specification [1] recommends that clients present sampling requests to t
 
 This appendix provides sources for quantitative claims, cited vulnerabilities, and normative requirements in this specification. Sources are grouped by class.
 
-**Normative sources** ([1]-[6], [34], [35]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
+**Normative sources** ([1]-[6], [34]-[38]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
 
 ## Normative: Official Specifications
 
 [1] Model Context Protocol Specification, Version 2025-11-25. The Linux Foundation. https://modelcontextprotocol.io/specification/2025-11-25
 
-[2] MCP Authorization Specification. https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization
+[2] MCP Authorization Specification, Version 2025-11-25. https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization
 
-[3] MCP Security Best Practices. https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices
+[3] MCP Security Best Practices, Version 2025-11-25. https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices
 
 [4] RFC 2119: Key words for use in RFCs to Indicate Requirement Levels. S. Bradner. https://www.rfc-editor.org/rfc/rfc2119
 
@@ -2442,6 +2446,12 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [34] RFC 9728: OAuth 2.0 Protected Resource Metadata. M.B. Jones, P. Hunt, A. Parecki. https://www.rfc-editor.org/rfc/rfc9728
 
 [35] Model Context Protocol Specification, Version 2026-07-28: Multi Round-Trip Requests. https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr
+
+[36] Model Context Protocol Specification, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28
+
+[37] MCP Authorization Specification, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization
+
+[38] MCP Security Best Practices, Version 2026-07-28. https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices
 
 ## Informative: Security Research
 
@@ -2502,3 +2512,56 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [32] The Hacker News. First Malicious MCP Server Found Stealing Emails in Rogue Postmark-MCP Package. September 2025. Reports the Koi Security research. Source for the 1,643 downloads. https://thehackernews.com/2025/09/first-malicious-mcp-server-found.html
 
 [33] Capital One. Information on the Capital One Cyber Incident. 2019. Source for the number of people affected. https://www.capitalone.com/digital/facts2019/
+
+---
+
+# Appendix B: Servers That Accept Earlier Protocol Versions
+
+This appendix applies to an HTTP server that accepts a protocol version earlier than MCP 2026-07-28. In those versions, a client starts with an `initialize` request, and the server MAY assign a session ID. These requirements are in addition to Sections 1--16. A server that accepts only MCP 2026-07-28 does not need this appendix.
+
+The requirements here apply only to requests that use an earlier protocol version. Section 6.2 applies to every request, except where it names MCP 2026-07-28. A request that uses MCP 2026-07-28 does not need a session ID.
+
+This appendix covers the Streamable HTTP transport. It does not cover the older HTTP+SSE transport, which is deprecated. A server SHOULD NOT offer HTTP+SSE.
+
+Some requirements here are stricter than MCP. For example, MCP recommends that a server bind a session to its user [3], and this specification requires it.
+
+### B.1 Authentication and Isolation
+
+- The server MUST authenticate and authorize every request, including each request in an existing session. The `initialize` request does not authorize the requests that follow it.
+- The server MUST NOT use a session ID as authentication [3].
+- If the server supports them, the server MUST require authentication for the two HTTP methods that only these versions use: GET, which opens a notification stream, and DELETE, which ends a session.
+- The server MUST keep the routing data of each session separate from the routing data of every other session. If an SDK object does not do this, the server MUST create a new object for each session. This extends the client isolation requirements in Section 6.2.
+
+### B.2 Session Management
+
+These requirements apply if the server assigns session IDs.
+
+- Session IDs MUST be generated using a cryptographically secure random number generator. UUID v4 (RFC 4122) or equivalent is RECOMMENDED.
+- Session IDs MUST contain only visible ASCII characters in the range `0x21` to `0x7E`, per the MCP specification [1].
+- The server MUST return the session ID in the `Mcp-Session-Id` header of its response to `initialize`. A session ID MUST NOT appear in a URL.
+- The server MUST bind each session to the user who started it, and MUST reject a request from any other user in that session.
+- The server MUST authenticate a request before it checks the session ID. A request with missing or invalid credentials gets `401` (Section 7.1), whatever its session ID. Otherwise, a caller without credentials can learn which session IDs are in use.
+- The server MUST validate the `Mcp-Session-Id` header on every authenticated request that uses an earlier protocol version, except `initialize`. It MUST reject a request without the header with `400 Bad Request`. It MUST reject a session ID that is unknown, ended, or expired with `404 Not Found`, so that the client starts a new session.
+- The server SHOULD implement session expiration. RECOMMENDED: 30 minutes of idle timeout (no requests received).
+- Session state MUST NOT contain cached credentials or authorization decisions (Section 2.2). Session state, if any, SHOULD be limited to transport-level bookkeeping (message sequence numbers, SSE stream cursors).
+
+### B.3 Tests
+
+These tests extend the checklist in Section 12.4. Use requests that use an earlier protocol version. If the server does not assign session IDs, skip tests 1 and 3, and skip the part of test 2 that uses a valid session ID.
+
+1. **Session hijacking (T11):** Try to predict a session ID. As a second user with valid credentials, send a request with the first user's session ID. Verify that the server rejects it.
+2. **Missing authentication (T11):** Send a POST, a GET, and a DELETE request without credentials, first without a session ID and then with a valid one. Verify that the server returns `401` each time. For a GET or DELETE that the server does not support, `405` also passes. If the server has an IP allowlist feature, turn it on and repeat these requests from an address on the list.
+3. **Ended sessions (T11):** With valid credentials, end a session, if the server has a way to end one. If the server implements expiration, let another session expire. Send a request with each session ID. Verify that the server returns `404`. Then send a request that is not `initialize` and has no session ID. Verify that the server returns `400`.
+4. **Client isolation (T11):** Repeat item 15 of Section 12.4 with two clients, each in its own session if the server assigns session IDs. Open the GET notification stream of each, if the server supports it. If the server sends requests to clients, verify that each request reaches only the client that it belongs to.
+
+#### Appendix B Checklist
+
+- [ ] Every request is authenticated and authorized, including requests in an existing session (B.1)
+- [ ] GET and DELETE requests to the MCP endpoint require authentication, if the server supports them (B.1)
+- [ ] Session routing data is kept separate (B.1)
+- [ ] Session IDs are generated with a cryptographically secure RNG and contain only visible ASCII characters (0x21-0x7E) (B.2)
+- [ ] Session IDs never appear in URLs (B.2)
+- [ ] Each session is bound to the user who started it (B.2)
+- [ ] Credentials are checked before the session ID (B.2)
+- [ ] Authenticated requests that use an earlier protocol version and have no session ID get `400` (except `initialize`), and unknown, ended, or expired sessions get `404` (B.2)
+- [ ] Session expiration is configured (recommended: 30 minutes idle timeout) (B.2)
