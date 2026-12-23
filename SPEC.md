@@ -508,10 +508,15 @@ The MCP specification [1] defines tool annotations that communicate behavioral m
 
 - `readOnlyHint: true` for tools that do not modify backend state.
 - `destructiveHint: true` for tools that delete data or perform irreversible operations.
-- `idempotentHint: true` for tools where repeated calls with the same parameters produce the same result.
+- `idempotentHint: true` for tools where a repeated call with the same parameters has no additional effect on backend state.
 - `openWorldHint: true` for tools that interact with external systems beyond the server's backend.
 
 Annotations MUST accurately reflect the tool's actual behavior. A tool annotated `readOnlyHint: true` that modifies backend state is a security defect: the client may skip user confirmation for read-only tools, and the LLM may retry read-only tools more aggressively.
+
+A client or an LLM can repeat a call whose first attempt already succeeded, for example after a timeout. For a tool that changes backend state and is not idempotent:
+
+- The server SHOULD prevent a repeated call from running twice. Examples are an idempotency key that the backend enforces, or a uniqueness constraint in the backend.
+- If the server cannot prevent it, the timeout error SHOULD state that the outcome is unknown and that the operation may have completed.
 
 The following table classifies common tool categories by their annotations:
 
@@ -575,6 +580,7 @@ This phrasing works because it: (1) tells the LLM the failure is not due to bad 
 - [ ] Tool descriptions do not reference other tools by name (4.2)
 - [ ] Tool descriptions have been reviewed for embedded instruction patterns (4.2)
 - [ ] Every tool includes accurate `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` annotations (4.3)
+- [ ] Non-idempotent write tools prevent a repeated call from running twice, or their timeout errors state that the outcome is unknown (4.3)
 - [ ] Parameters use precise types (`integer`, `boolean`, `enum`) rather than `string` for non-string values (4.4)
 - [ ] No tool accepts raw code, SQL, shell commands, or file paths unless that is its explicit purpose (4.4)
 - [ ] Sensitive values come from `server_context`, not tool parameters (4.4)
@@ -903,6 +909,8 @@ Not all tools carry the same risk. A tool that reads a course title is fundament
 - Destructive tools (delete, update, state transitions) SHOULD require additional authorization beyond the baseline transport-level authentication. This MAY take the form of: a higher-privilege API key, an explicit confirmation step in the tool's input schema, or a separate authorization check against a policy service.
 - The server MAY implement a permission model that maps client identities to allowed tool sets. For stdio transport where the client identity is implicit, this MAY be implemented via environment-variable-driven configuration (e.g., `ENABLED_TOOL_CATEGORIES=read,create`).
 - Each tool's authorization requirements SHOULD be documented. At minimum, document whether the tool is read-only, creates data, modifies data, or deletes data.
+- When the server restricts which tools a client can call, it MUST check every `tools/call` request before the tool's operation starts. Omitting a tool from `tools/list` is not sufficient, because a client can call a tool by name without listing it.
+- A denied call MUST NOT read or change the data that the tool operates on. The server MUST return an error and MUST log the call with the status `denied` (Section 9.1).
 
 **Example tool classification:**
 
@@ -1051,6 +1059,7 @@ For OAuth-based servers, the relationship between requested OAuth scopes and exp
 - [ ] Development credentials are blocked in production (7.2)
 - [ ] Tools are classified by risk level (read, create, update, delete, transition) (7.3)
 - [ ] Destructive tools have additional authorization controls or can be disabled by configuration (7.3)
+- [ ] Tool restrictions are checked on every `tools/call` request before the operation starts, not only in `tools/list` (7.3)
 - [ ] The server does not make authorization decisions that belong to the backend (7.4)
 - [ ] Per-user identity is passed to the backend when supported (7.4)
 - [ ] All credential management requirements in the 7.5 table are satisfied (7.5)
@@ -1233,7 +1242,7 @@ Every tool invocation MUST produce a structured log entry containing, at minimum
 - **Timestamp** in ISO 8601 format with timezone (e.g., `2026-03-29T14:32:01.847Z`)
 - **Tool name** (e.g., `acme_search_courses`)
 - **Sanitized parameters** (see Section 9.2 for what MUST be redacted)
-- **Result status**: `success`, `error`, `rate_limited`, or `timeout`
+- **Result status**: `success`, `error`, `denied`, `rate_limited`, or `timeout`. Use `denied` when the server or the backend refused the call because the caller lacks permission
 - **Duration** in milliseconds
 - **Client identifier**, if available from the transport layer (for HTTP transport, this is the authenticated client identity; for stdio, this MAY be the host application name)
 - **Request ID** for correlation across log entries, backend requests, and error reports
@@ -1247,7 +1256,7 @@ Beyond tool invocations, the following events MUST also be logged:
 | Server startup | INFO | Timestamp, server version, transport type, environment |
 | Server shutdown | INFO | Timestamp, reason (signal, error, manual), uptime duration |
 | Authentication failure | WARN | Timestamp, client identifier (if available), failure reason (generic) |
-| Authorization failure | WARN | Timestamp, tool name, client identifier, denial reason |
+| Authorization failure | WARN | Timestamp, request ID, tool name, client identifier, denial reason |
 | Rate limit triggered | WARN | Timestamp, tool name, client identifier, limit type (per-tool, per-client, global) |
 | Configuration change detected | WARN | Timestamp, changed parameter name (not value), previous state, new state |
 | Backend connection failure | ERROR | Timestamp, backend identifier, failure type (timeout, refused, TLS error), retry count |
@@ -1365,6 +1374,7 @@ An audit trail differs from application logs. Application logs aid debugging and
 #### Section 9 Checklist
 
 - [ ] Every tool invocation produces a structured log entry with all required fields: timestamp, tool name, sanitized parameters, status, duration, client identifier, request ID (9.1)
+- [ ] Denied calls are logged with the status `denied`, and the authorization failure event has the same request ID (9.1)
 - [ ] Server startup, shutdown, auth failures, rate limit triggers, and backend connection failures are logged (9.1)
 - [ ] Credentials, API keys, tokens, and passwords never appear in logs at any level (9.2)
 - [ ] PII is excluded from logs unless regulatory requirements mandate it, and if so, it is in a separate access-controlled stream (9.2)
@@ -1602,6 +1612,8 @@ The following table defines the categories of security tests, what they verify, 
 | **Input validation** | Every tool rejects malformed, oversized, and malicious inputs per Section 3 | Every PR |
 | **Output sanitization** | Error messages and tool outputs do not leak internal details per Section 5 | Every PR |
 | **Rate limiting** | Per-tool, per-client, and global limits trigger correctly; error messages discourage retry | Every PR |
+| **Tool authorization** | When the server restricts tools, a client without permission cannot run a restricted tool, including one omitted from its `tools/list`. Tests verify that the server returns an error, that backend state is unchanged, and that the log entry for the request ID has the status `denied` (Sections 7.3 and 9.1) | Every PR |
+| **Repeated writes** | A write that is sent twice, including after a timeout, changes backend state once. This applies to write tools that are annotated `idempotentHint: true` or that prevent duplicates (Section 4.3) | Every PR |
 | **Credential handling** | No credentials in logs, source code, error messages, or tool outputs | Every PR |
 | **Schema conformance** | Every tool's `input_schema` rejects `additionalProperties`, enforces `required` fields, validates types | Every PR |
 | **Tool description hygiene** | No tool descriptions contain behavioral directives, cross-tool references, or instruction patterns | Every PR |
@@ -1694,12 +1706,13 @@ The following checklist SHOULD be executed manually or via automated security te
 10. **Credential leakage:** Search all log output, error responses, and tool outputs for any credential material. Trigger authentication failures and backend errors. Verify no credentials appear in any output channel.
 11. **Session hijacking (T11, HTTP only):** If the server uses HTTP transport, attempt to reuse session IDs, predict session IDs, and access sessions from different IP addresses. Verify session isolation.
 12. **Denial-of-wallet (T9):** Trigger a tool error and observe whether the error message encourages retry. Verify rate limit error messages explicitly discourage retry per Section 4.6.
+13. **Tool authorization bypass (T10):** As a client without permission, call each restricted tool directly by name. Verify that the server returns an error, that the operation did not run, and that the call is logged with the status `denied`. An error response alone does not show that the operation was stopped.
 
 ### 12.5 Conformance Testing
 
 - The server MUST pass MCP protocol conformance tests. If the MCP SDK provides a conformance test suite, the server MUST execute it as part of its CI pipeline. If no official suite exists, the server MUST have tests that verify correct JSON-RPC framing, method routing, and error code usage.
 - The server MUST correctly implement the two-tier error model (Section 5.5). Tests MUST verify that protocol errors return JSON-RPC error codes and that business logic errors return `isError: true` in the tool result. Tests MUST verify that the two tiers are never conflated.
-- Tool annotations MUST match actual behavior. Tests MUST verify that every tool annotated `readOnlyHint: true` does not modify backend state, and that every tool annotated `destructiveHint: true` actually performs destructive operations. Annotation accuracy is a security requirement (Section 4.3), not just a documentation concern --- clients and LLMs make decisions based on annotations.
+- Tool annotations MUST match actual behavior. Tests MUST verify that every tool annotated `readOnlyHint: true` does not modify backend state, that every tool annotated `destructiveHint: true` actually performs destructive operations, and that a second identical call to every write tool annotated `idempotentHint: true` does not change backend state again. Annotation accuracy is a security requirement (Section 4.3), not just a documentation concern --- clients and LLMs make decisions based on annotations.
 
 ```ruby
 # spec/security/annotation_accuracy_spec.rb
@@ -1732,12 +1745,13 @@ end
 #### Section 12 Checklist
 
 - [ ] All security test categories from the 12.1 table are implemented and run at the specified frequency (12.1)
+- [ ] Tests for denied tool calls verify that the operation did not run, not only that an error was returned (12.1)
 - [ ] An automated tool description scan runs in CI and flags directive patterns, cross-tool references, and excessive length (12.2)
 - [ ] No tool description references another tool by name (12.2)
 - [ ] All tool descriptions are under 500 characters (12.2)
 - [ ] Fuzzing with malformed JSON, oversized payloads, unicode edge cases, and injection payloads has been performed (12.3)
 - [ ] The server handles all fuzz inputs gracefully without crashes or information disclosure (12.3)
-- [ ] All 12 items in the penetration testing checklist have been executed (12.4)
+- [ ] All 13 items in the penetration testing checklist have been executed (12.4)
 - [ ] MCP protocol conformance tests pass (12.5)
 - [ ] The two-tier error model is correctly implemented and tested (12.5)
 - [ ] Tool annotations match actual behavior, verified by tests (12.5)

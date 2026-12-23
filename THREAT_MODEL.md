@@ -618,10 +618,10 @@ This exfiltrates the server's SSH private key.
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Never use `eval()`, `instance_eval`, `class_eval`, `send()` with user input | Section 3.7 |
-| Never render user input through template engines (ERB, Liquid) | Section 3.7 |
+| Never use `eval()`, `instance_eval`, `class_eval`, `send()` with user input | Section 3.5 |
+| Never render user input through template engines (ERB, Liquid) | Section 3.5 |
 | Use static analysis (RuboCop security cops, Brakeman) to detect dynamic evaluation | Section 4.2 |
-| If expression evaluation is genuinely needed, use a sandboxed parser (e.g., a math expression parser, not `eval`) | Section 3.7 |
+| If expression evaluation is genuinely needed, use a sandboxed parser (e.g., a math expression parser, not `eval`) | Section 3.5 |
 
 ### Thin Adapter Status
 

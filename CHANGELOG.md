@@ -9,6 +9,10 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 ### Added
 
 - Added RSpec examples that run the samples in SPEC.md 8.1, 9.2, and 15.4, and the mitigations in THREAT_MODEL.md sections 6 and 7, from the documents' own text
+- Added requirements to SPEC.md 7.3: check tool restrictions on every `tools/call` request, stop a denied call before its operation starts, and log it
+- Added the `denied` result status to SPEC.md 9.1, and the request ID to the authorization failure event
+- Added guidance to SPEC.md 4.3 for repeated calls to write tools that are not idempotent
+- Added tool authorization and repeated write tests to SPEC.md 12.1 and 12.5, and a tool authorization bypass item to 12.4
 - Added CoSAI / OASIS Workstream 4 MCP Security Taxonomy (approved January 8, 2026) as reference [22] in Appendix A, and added Asana tenant isolation and WordPress MCP privilege escalation incidents as real-world examples in THREAT_MODEL.md T10 (Confused Deputy) ([source](https://github.com/cosai-oasis/ws4-secure-design-agentic-systems/blob/main/model-context-protocol-security.md))
 - Added OWASP Top 10 for Agentic Applications 2026 as reference [19] in Appendix A ([source](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/))
 - Added CVE-2025-53109 / CVE-2025-53110 "EscapeRoute" (Cymulate, July 2025) as a real-world example in THREAT_MODEL.md T6 (Path Traversal) and as reference [20] in Appendix A ([source](https://cymulate.com/blog/cve-2025-53109-53110-escaperoute-anthropic/))
@@ -25,6 +29,7 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 - Fixed the command execution sample in SPEC.md 15.4. It raised `NameError` on every call. It now runs in `allowed_root`, refuses options and outside paths, and no longer permits `git` and `find`, whose arguments can run other commands
 - Fixed the path traversal mitigation in THREAT_MODEL.md T6. It accepted a sibling directory that shares the base directory's name prefix. The mitigation table now names this case
 - Fixed the command injection mitigation in THREAT_MODEL.md section 7. `grep` read a pattern that starts with `-` as an option, so a caller could name a file to read patterns from. Removed the backtick option, which the mitigation table forbids, and added option handling to the table
-- Corrected the SPEC.md references in the THREAT_MODEL.md section 7 mitigation table from Section 3.6, which does not exist, to Section 3.5
+- Corrected the SPEC.md references in the THREAT_MODEL.md mitigation tables. Sections 7 and 8 cited Sections 3.6 and 3.7, which do not exist. They now cite Section 3.5
+- Changed the `idempotentHint` definition in SPEC.md 4.3 from "produce the same result" to "no additional effect", to match the MCP specification
 
 ### Removed
