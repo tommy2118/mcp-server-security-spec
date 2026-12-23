@@ -158,7 +158,7 @@ As Simon Willison articulated: the core vulnerability is mixing tools that perfo
 
 ### Real-World Examples
 
-- **CVE-2025-59536: Claude Code API Key Exfiltration.** A malicious repository contained a `.claude/settings.json` (or similar config) that, when Claude Code processed the repository, caused API keys to be exfiltrated. Keys were stolen *before* the trust dialog appeared, demonstrating that prompt injection can race ahead of consent mechanisms.
+- **CVE-2026-21852: Claude Code API Key Exfiltration.** A settings file in a malicious repository could set `ANTHROPIC_BASE_URL` to an endpoint the attacker controls. Claude Code then sent API requests, which could include the user's API key, *before* it showed the trust dialog. This is malicious configuration, not injected instructions, but it shows that untrusted repository content can act before the user consents. A related flaw, CVE-2025-59536, let a project execute code before the user accepted the same dialog. [14]
 - **Supabase/Cursor Incident (2025).** Attackers embedded SQL injection instructions inside support ticket text content. When a developer used Cursor (with MCP-connected Supabase integration) to review the ticket, the LLM followed the injected SQL instructions and exfiltrated integration tokens from the Supabase database.
 - **WhatsApp MCP Exploitation (2025).** Demonstrated that messages containing whitespace-obfuscated instructions could hijack MCP-connected WhatsApp integrations, causing the LLM to forward messages, share contact lists, or exfiltrate conversation history.
 
@@ -376,7 +376,6 @@ In the MCP context, SSRF has an additional attack vector: **OAuth metadata disco
 
 - **Capital One breach (2019).** SSRF against the cloud metadata endpoint was the initial vector that led to exposure of 100+ million records. While not MCP-related, it demonstrates the severity of SSRF against cloud metadata.
 - **Unit 42 (Palo Alto Networks) MCP Research (2025).** Identified SSRF as one of the primary attack vectors in MCP servers, specifically noting that many community MCP servers accept URL parameters without validation.
-- **CVE-2025-6514 / CVE-2026-21852: mcp-remote.** While the primary vulnerability was RCE, the attack chain included SSRF-like behavior where the malicious server caused the client to make requests to attacker-controlled endpoints.
 
 ### Impact
 
@@ -469,6 +468,7 @@ end
 - Path traversal is consistently in the OWASP Top 10 and has thousands of CVEs across every language and framework.
 - In the MCP context, filesystem MCP servers (like the reference `filesystem` server in the MCP examples repository) are the primary targets.
 - **CVE-2025-53109 / CVE-2025-53110 "EscapeRoute" (Cymulate, July 2025).** Two chained vulnerabilities in Anthropic's Filesystem MCP Server (all versions before 2025.7.1). CVE-2025-53110 (CVSS 7.3): a naive string-prefix check allowed an attacker-controlled directory name matching the allowed prefix (e.g., `allowed_dir_evil`) to pass validation. CVE-2025-53109 (CVSS 8.4): a symlink placed inside an allowed directory bypassed the resolved-path check, providing arbitrary read/write access to the host filesystem and enabling arbitrary code execution via cron jobs or launch agents. The chaining of a prefix-check bypass with a symlink escape to achieve RCE demonstrates that defense-in-depth on path validation is essential. [20]
+- **CVE-2025-68143 / CVE-2025-68145: mcp-server-git (December 2025).** Two path flaws in the MCP reference Git server. CVE-2025-68143 (CVSS 8.8): the `git_init` tool created a repository at any path the process could access. The fix removed the tool. CVE-2025-68145 (CVSS 9.1): the `--repository` option was meant to restrict the server to one repository, but the server did not check the `repo_path` argument of later tool calls against it. The fix resolves both paths, follows symlinks, and checks that the requested path is inside the allowed repository. [24]
 
 ### Impact
 
@@ -496,12 +496,12 @@ end
 | Attribute | Value |
 |---|---|
 | **STRIDE** | Elevation of Privilege |
-| **CWE** | CWE-78 (Improper Neutralization of Special Elements Used in an OS Command) |
+| **CWE** | CWE-78 (Improper Neutralization of Special Elements Used in an OS Command), CWE-88 (Improper Neutralization of Argument Delimiters in a Command) |
 | **OWASP MCP** | MCP-08: Command Injection |
 
 ### Description
 
-Command injection occurs when an MCP server passes user-supplied input to a system shell without proper sanitization. Attackers can chain commands using shell metacharacters (`;`, `|`, `&&`, `||`, backticks, `$()`) to execute arbitrary commands on the server.
+Command injection occurs when an MCP server passes user-supplied input to a system shell without proper sanitization. Attackers can chain commands using shell metacharacters (`;`, `|`, `&&`, `||`, backticks, `$()`) to execute arbitrary commands on the server. This section also covers argument injection, where a command reads user-supplied input as an option. Argument injection needs no shell.
 
 ### Attack Scenario
 
@@ -540,7 +540,9 @@ end
 
 ### Real-World Examples
 
-- **CVE-2025-6514 / CVE-2026-21852: mcp-remote (CVSS 9.6).** RCE via a malicious MCP server that exploited insufficient input sanitization in the mcp-remote proxy. Affected 437,000+ npm downloads. The malicious server returned tool definitions that, when processed by mcp-remote, resulted in arbitrary code execution on the client machine.
+- **CVE-2025-6514: mcp-remote (CVSS 9.6).** RCE via a malicious MCP server that exploited insufficient input sanitization in the mcp-remote proxy. Affected 437,000+ npm downloads. The malicious server returned a crafted `authorization_endpoint` URL during OAuth discovery. When mcp-remote tried to open that URL in a browser, it ran a command on the client machine. [13]
+- **CVE-2025-68144: mcp-server-git (CVSS 7.1, December 2025).** Argument injection in the MCP reference Git server. The `git_diff` and `git_checkout` tools passed tool input to the git command line, so a value such as `--output=/path/to/file` was read as an option and could overwrite a file. No shell was needed. The fix rejects values that start with `-` and checks that the value is a valid git ref. [24]
+- **CVE-2025-53967: Framelink Figma MCP Server (CVSS 8.0, October 2025).** When a `fetch` request failed, the server built a `curl` command from tool input and ran it with `child_process.exec`. Shell metacharacters in the input could run other commands. Fixed in 0.6.3. [25]
 
 ### Impact
 
@@ -788,7 +790,7 @@ This threat is mitigated to the extent that the backend API enforces row-level s
 | Attribute | Value |
 |---|---|
 | **STRIDE** | Spoofing |
-| **CWE** | CWE-384 (Session Fixation), CWE-330 (Use of Insufficiently Random Values), CWE-598 (Use of GET Request Method with Sensitive Query Strings) |
+| **CWE** | CWE-384 (Session Fixation), CWE-330 (Use of Insufficiently Random Values), CWE-598 (Use of GET Request Method with Sensitive Query Strings), CWE-306 (Missing Authentication for Critical Function), CWE-362 (Race Condition) |
 | **OWASP MCP** | MCP-11: Session Hijacking |
 
 ### Description
@@ -798,6 +800,8 @@ The MCP specification's HTTP transport (Streamable HTTP, and the deprecated HTTP
 1. **Session IDs in URLs.** Some MCP client/server implementations pass session IDs as URL query parameters, making them visible in server logs, proxy logs, browser history, and Referer headers.
 2. **Predictable session IDs.** Implementations that generate session IDs using sequential counters, timestamps, or weak random number generators.
 3. **Missing session binding.** Sessions not bound to a specific client IP, TLS session, or other client fingerprint.
+
+This section also covers two related failures of the HTTP transport. In the first, an endpoint does not require authentication, so an attacker needs no session. In the second, the server sends one client's data to another client.
 
 ### Attack Scenario
 
@@ -811,6 +815,8 @@ The MCP specification's HTTP transport (Streamable HTTP, and the deprecated HTTP
 
 - Session hijacking is a well-established attack class with decades of CVEs across web applications.
 - The MCP specification's HTTP transport design received specific criticism from security researchers for placing session IDs in URLs, which the web security community moved away from in the early 2000s.
+- **CVE-2026-25536: MCP TypeScript SDK (CVSS 7.1, February 2026).** When clients shared a server object or a transport object, one client could receive another client's data. This is not session theft, because no session ID is stolen, but the exposure of data is similar. Fixed in 1.26.0, which raises an error when a connected server object is connected again, or when a transport object without sessions handles a second request. [23]
+- **CVE-2026-33032: nginx-ui (CVSS 9.8, March 2026).** The `/mcp_message` endpoint had no authentication check, so an attacker with network access could call every MCP tool, including tools that change the nginx configuration. This is missing authentication, not session theft: the attacker needs no session to hijack. [26]
 
 ### Impact
 
@@ -826,6 +832,9 @@ The MCP specification's HTTP transport (Streamable HTTP, and the deprecated HTTP
 | Generate session IDs using cryptographically secure random number generators (e.g., `SecureRandom.uuid`) | Section 3.4 |
 | Bind sessions to client identity (IP, TLS client certificate, or OAuth token) | Section 3.4 |
 | Implement session expiration and idle timeout | Section 3.4 |
+| Keep the routing data of each session, or of each request if the server does not use sessions, separate | Section 6.2 |
+| Require authentication for every HTTP endpoint and method that receives MCP messages, sends MCP messages, or ends a session | Section 7.1 |
+| Deny all requests when an IP allowlist is empty or missing | Section 7.1 |
 | For stdio transport: session management is not applicable (single client per process) | Section 3.1 |
 
 ### Thin Adapter Status
@@ -875,8 +884,9 @@ Attack vectors include:
 
 ### Real-World Examples
 
-- **CVE-2025-6514 / CVE-2026-21852: mcp-remote (CVSS 9.6).** The `mcp-remote` npm package, with 437,000+ weekly downloads, contained a vulnerability that allowed remote code execution when connecting to a malicious MCP server. While this was a vulnerability rather than an intentional backdoor, it demonstrates the blast radius of a compromised MCP ecosystem package.
+- **CVE-2025-6514: mcp-remote (CVSS 9.6).** The `mcp-remote` npm package, with 437,000+ downloads, contained a vulnerability that allowed remote code execution when connecting to a malicious MCP server. While this was a vulnerability rather than an intentional backdoor, it demonstrates the blast radius of a compromised MCP ecosystem package.
 - **Smithery.ai MCP Hosting Registry Attack (GitGuardian, 2025).** A path traversal in Smithery.ai's Docker build configuration allowed the `dockerBuildPath` parameter to escape the repository directory, exposing the builder's home directory and a Fly.io API token that controlled 3,000+ hosted MCP server applications. This attack targeted the hosting registry itself -- not an individual package -- demonstrating that MCP server hosting platforms are a high-value supply chain target. A single credential in the build environment provided access to every server hosted on the platform. [21]
+- **MCP registry study (Li and Gao, 2025-2026).** An analysis of 67,057 servers across six public registries identified 833 servers with exploitable code vulnerabilities. It also found 212 registry entries whose deleted maintainer accounts an attacker could register again to take over the server. [28]
 - **event-stream incident (npm, 2018).** A popular npm package with millions of downloads was transferred to a new maintainer who injected code targeting cryptocurrency wallets. Demonstrates the pattern of maintainer account compromise.
 - **ua-parser-js incident (npm, 2021).** A package with 8 million weekly downloads was compromised to install cryptominers and credential stealers. Published via a hijacked maintainer account.
 - **Codecov supply chain attack (2021).** Attackers modified Codecov's Bash Uploader script in CI/CD to exfiltrate environment variables (including credentials) from thousands of CI pipelines.

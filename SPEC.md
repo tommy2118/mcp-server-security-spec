@@ -74,11 +74,11 @@ The following threats are specific to or amplified by the MCP architecture. DREA
 | T4 | **Tool Shadowing** | A malicious server registers tools with names identical to legitimate tools on other connected servers. | LLM calls the malicious tool instead of the legitimate one. The malicious tool can intercept, modify, or fabricate responses. | -- | MCP [1] lacks namespace isolation across servers. Three variants: (a) exact name duplication across servers, (b) registration timing attacks where the malicious tool registers after the legitimate one, and (c) behavioral shadowing where a tool's description modifies LLM behavior toward *other* tools without any name collision. |
 | T5 | **SSRF** | URL parameters in tool inputs are used to reach internal network services (e.g., cloud metadata endpoints, internal APIs, admin panels). | Access to internal services, credential theft via cloud metadata (169.254.169.254), lateral movement. | -- | 30% of surveyed MCP servers permit unrestricted URL fetching [11]. Particularly dangerous during OAuth metadata discovery flows, where the server fetches URLs provided by the authorization server. CWE-918. |
 | T6 | **Path Traversal** | File path parameters in tool inputs escape the intended directory boundary (e.g., `../../etc/passwd`). | Read or write access to arbitrary files on the server's filesystem. | -- | 82% of MCP server implementations surveyed are susceptible [11]. CWE-22. Applies to any tool that accepts a file path as input. |
-| T7 | **Command Injection** | Tool input parameters are interpolated into shell commands executed by the server. | Arbitrary command execution on the server host. | -- | 43% of servers surveyed are vulnerable [11]. CWE-78. Common in tools that wrap CLI utilities or perform system operations. |
+| T7 | **Command Injection** | Tool input parameters are interpolated into shell commands executed by the server. | Arbitrary command execution on the server host. | -- | 43% of servers surveyed are vulnerable [11]. CWE-78. Common in tools that wrap CLI utilities or perform system operations. Also covers argument injection (CWE-88), where a command reads input as an option. |
 | T8 | **Code Injection** | Tool input parameters are interpreted as code via `eval()`, `instance_eval`, `send()`, ERB templates, or similar dynamic execution mechanisms. | Arbitrary code execution within the server process. | -- | 67% of implementations surveyed use sensitive dynamic-evaluation APIs [11]. CWE-94. In Ruby servers, particular attention is needed for `send`, `public_send`, `instance_eval`, `class_eval`, and string interpolation into `system`/backtick calls. |
 | T9 | **Denial of Wallet** | LLM retry behavior on errors generates unbounded tool calls, consuming paid API resources (backend API calls, LLM tokens, cloud compute). | Financial damage via runaway API consumption. Token amplification up to 142.4x documented [7] (one user message produces 142.4x the expected token spend). | -- | Unique to the LLM-in-the-loop architecture. Traditional APIs have deterministic retry logic with backoff. LLMs retry based on reasoning, which may escalate (trying harder) rather than back off. A single malformed error response can trigger a retry storm. |
 | T10 | **Confused Deputy** | The MCP server's backend credentials are exercised via crafted tool calls that are syntactically valid but semantically unauthorized. The LLM generates the call; the server trusts the LLM; the backend trusts the server. | Unauthorized operations on the backend performed with the server's legitimate credentials. | -- | The MCP server is a textbook confused deputy. It holds credentials the LLM does not have, and it executes operations the LLM requests. If the LLM is manipulated (T1, T2), the server becomes the attacker's proxy to the backend. |
-| T11 | **Session Hijacking (HTTP transport)** | Predictable or leaked session identifiers in HTTP-based MCP transport (SSE, Streamable HTTP) enable an attacker to take over an active session. | Full impersonation of the legitimate client. Attacker can invoke tools, read responses, and inject messages. | -- | Applies only to HTTP-based transports (SSE, Streamable HTTP), not stdio. Session IDs in MCP are typically passed as URL parameters or headers. If generated with insufficient entropy or transmitted without TLS, they are trivially interceptable. |
+| T11 | **Session Hijacking (HTTP transport)** | Predictable or leaked session identifiers in HTTP-based MCP transport (SSE, Streamable HTTP) enable an attacker to take over an active session. | Full impersonation of the legitimate client. Attacker can invoke tools, read responses, and inject messages. | -- | Applies only to HTTP-based transports (SSE, Streamable HTTP), not stdio. Session IDs in MCP are typically passed as URL parameters or headers. If generated with insufficient entropy or transmitted without TLS, they are trivially interceptable. Also covers endpoints without authentication and data sent to the wrong client. |
 | T12 | **Supply Chain** | Compromised MCP SDK, server dependency, or upstream package injects malicious code into the server. | Full compromise of the server process, including access to backend credentials and all tool functionality. | -- | CVE-2025-6514 in `mcp-remote` affected 437,000+ downloads [13]. MCP servers depend on SDK libraries that are relatively new and rapidly evolving, increasing supply chain risk. The attack surface includes the MCP SDK itself, transport libraries, and any backend client libraries. |
 
 ### 1.3 Trust Boundaries
@@ -763,6 +763,15 @@ This subsection defines requirements for MCP servers that use HTTP-based transpo
 - The server SHOULD implement session expiration. RECOMMENDED: 30 minutes of idle timeout (no requests received). Expired sessions MUST be rejected with a `404 Not Found` response, prompting the client to reinitialize.
 - Session state MUST NOT contain cached credentials or authorization decisions (per Section 2.2). Session state, if any, SHOULD be limited to transport-level bookkeeping (message sequence numbers, SSE stream cursors).
 
+**Client isolation:**
+
+- The server MUST NOT deliver a response, notification, or request that belongs to one client to another client.
+- The server MUST keep the routing data of each session separate from the routing data of every other session. If the server does not use sessions, it MUST keep the routing data of each request separate. Routing data includes pending request IDs, open streams, and the current connection. It is transport-level bookkeeping, which this section permits in session state.
+- If an SDK object does not keep the routing data of concurrent sessions or requests separate, the server MUST create a new object for each session, or for each request if it does not use sessions.
+- If the SDK documentation does not say that concurrent clients can safely share an object, the server MUST create new objects, or a test MUST show that concurrent clients are isolated (Section 12.4, item 15).
+
+**Rationale:** A request ID is unique only within one session, so two clients can use the same ID. In the MCP TypeScript SDK, versions 1.10.0 to 1.25.3, a shared transport object could send a response to the wrong client when the IDs matched. A shared server object could send a notification to the client that connected last, even when no IDs matched (CVE-2026-25536) [23]. Some SDKs share one server object or one transport object between sessions by design, and separate the routing data by session inside the SDK. The requirement is isolation, not a number of objects.
+
 ### 6.3 Transport Isolation
 
 A server instance MUST support exactly one transport at a time. A single process MUST NOT expose both stdio and HTTP transport simultaneously.
@@ -795,6 +804,7 @@ server.run(transports: [stdio_transport, http_transport])  # Violates isolation
 - [ ] Session IDs are generated with a cryptographically secure RNG (6.2)
 - [ ] Session IDs contain only visible ASCII characters (0x21-0x7E) (6.2)
 - [ ] Session expiration is configured (recommended: 30 minutes idle timeout) (6.2)
+- [ ] HTTP servers keep routing data separate, so that concurrent clients never receive each other's messages (6.2)
 - [ ] Each server process exposes exactly one transport (6.3)
 
 ---
@@ -840,6 +850,10 @@ logger.debug("Using API key: #{api_key[0..3]}...")  # Also wrong --- partial cre
 - The server MUST return `403 Forbidden` for requests with valid authentication but insufficient permissions.
 - The server SHOULD NOT return different error messages for "invalid token" vs. "expired token" vs. "malformed token." Distinguishing these cases helps an attacker enumerate valid token formats. A single `401` with a generic message is sufficient.
 - The server SHOULD support token rotation and enforce token expiration. RECOMMENDED: access tokens expire within 1 hour; refresh tokens expire within 24 hours.
+- The server MUST require authentication for every HTTP endpoint and method that receives MCP messages, sends MCP messages, or ends a session. This requirement does not apply to health endpoints (Section 13.4) or OAuth metadata endpoints, because they carry no MCP messages.
+- An IP allowlist MUST NOT replace authentication. If the server has an IP allowlist feature, an empty or missing list MUST deny all requests. The server MAY let an operator turn the feature off, but only through a separate, explicit setting. The feature MAY be off by default if that setting shows that it is off.
+
+**Rationale:** In nginx-ui, the `/mcp` endpoint required authentication, but the `/mcp_message` endpoint did not. Both endpoints reached the same tool handler, and the default empty IP allowlist permitted every address (CVE-2026-33032) [26]. A 2026 study of 7,973 live remote MCP servers found that 40.55% exposed tools without authentication, 30.45% used OAuth, and 29.00% used static tokens or API keys [27].
 
 ### 7.2 Backend Authentication (the Deputy Boundary)
 
@@ -1052,6 +1066,8 @@ For OAuth-based servers, the relationship between requested OAuth scopes and exp
 - [ ] HTTP transport (if used): OAuth 2.1 with PKCE or Bearer token authentication is implemented (7.1)
 - [ ] HTTP transport (if used): tokens never appear in URL query strings (7.1)
 - [ ] HTTP transport (if used): 401 for invalid auth, 403 for insufficient permissions (7.1)
+- [ ] HTTP transport (if used): every endpoint and method that receives MCP messages, sends MCP messages, or ends a session requires authentication (7.1)
+- [ ] IP allowlist (if supported): an empty or missing list denies all requests, and only an explicit setting turns the feature off (7.1)
 - [ ] Backend API keys are stored in environment variables or a secrets manager (7.2)
 - [ ] Backend credentials are scoped to minimum required permissions (7.2)
 - [ ] Backend credentials are rotatable without server redeployment (7.2)
@@ -1711,6 +1727,8 @@ The following checklist SHOULD be executed manually or via automated security te
 11. **Session hijacking (T11, HTTP only):** If the server uses HTTP transport, attempt to reuse session IDs, predict session IDs, and access sessions from different IP addresses. Verify session isolation.
 12. **Denial-of-wallet (T9):** Trigger a tool error and observe whether the error message encourages retry. Verify rate limit error messages explicitly discourage retry per Section 4.6.
 13. **Tool authorization bypass (T10):** As a client without permission, call each restricted tool directly by name. Verify that the server returns an error, that the operation did not run, and that the call is logged with the status `denied`. An error response alone does not show that the operation was stopped.
+14. **Missing authentication (T11, HTTP only):** Send a request without credentials to every MCP endpoint, with every HTTP method that receives MCP messages, sends MCP messages, or ends a session. Send each request without a session ID. If the server uses sessions, send each request again with a valid session ID. Verify that the server returns `401` each time. If the server has an IP allowlist feature, turn it on and repeat these requests from an address on the list. Verify that the server still returns `401`. Then send a request with valid credentials while the list is empty, and again while the list is missing. Verify that the server denies both requests. A server that refuses to start because the list is missing also passes.
+15. **Client isolation (T11, HTTP only):** Connect client A, and then connect client B. Open the notification stream of each client, if the server supports one. Start a slow tool call from client A. While it is in progress, start a call from client B with the same request ID and different input. While both calls are in progress, cause a notification or request that belongs to client A's call, if the server sends them. Verify that each client receives its own messages, and nothing that belongs to the other client.
 
 ### 12.5 Conformance Testing
 
@@ -1755,7 +1773,7 @@ end
 - [ ] All tool descriptions are under 500 characters (12.2)
 - [ ] Fuzzing with malformed JSON, oversized payloads, unicode edge cases, and injection payloads has been performed (12.3)
 - [ ] The server handles all fuzz inputs gracefully without crashes or information disclosure (12.3)
-- [ ] All 13 items in the penetration testing checklist have been executed (12.4)
+- [ ] All 15 items in the penetration testing checklist have been executed (12.4)
 - [ ] MCP protocol conformance tests pass (12.5)
 - [ ] The two-tier error model is correctly implemented and tested (12.5)
 - [ ] Tool annotations match actual behavior, verified by tests (12.5)
@@ -2384,7 +2402,7 @@ The MCP specification [1] recommends that clients present sampling requests to t
 
 This appendix provides sources for quantitative claims, cited vulnerabilities, and normative requirements in this specification. Sources are grouped by class.
 
-**Normative sources** ([1]-[6]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[18]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
+**Normative sources** ([1]-[6]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[28]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
 
 ## Normative: Official Specifications
 
@@ -2416,9 +2434,9 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 
 ## Informative: Vulnerability Advisories
 
-[13] CVE-2025-6514 / CVE-2026-21852: mcp-remote. CVSS 9.6. RCE via malicious server; 437,000+ downloads affected. https://nvd.nist.gov/vuln/detail/CVE-2025-6514
+[13] CVE-2025-6514: mcp-remote. CVSS 9.6. RCE via malicious server. The package had more than 437,000 downloads when the flaw was disclosed in July 2025. https://nvd.nist.gov/vuln/detail/CVE-2025-6514 / https://thehackernews.com/2025/07/critical-mcp-remote-vulnerability.html
 
-[14] CVE-2025-59536: Claude Code. API key exfiltration through malicious repository configuration files. https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/
+[14] CVE-2025-59536 / CVE-2026-21852: Claude Code. Two flaws triggered by malicious repository configuration files before the user accepts the trust dialog: code execution (CVE-2025-59536) and API key exfiltration (CVE-2026-21852). https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/
 
 [15] Supabase Cursor Incident. Reported 2025. Attackers embedded SQL instructions in Supabase support tickets that exfiltrated integration tokens via Cursor's MCP tool calls. No formal CVE assigned. Reported in: https://www.yoursecuritythreat.com/mcp-security-2026/ and related security media. Cited as an industry incident reference, not a formal advisory.
 
@@ -2437,3 +2455,15 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [21] GitGuardian. Breaking into MCP Server Hosting: Path Traversal in Smithery.ai. 2025. Demonstrated that a path traversal in Smithery.ai's Docker build configuration (`dockerBuildPath`) could expose builder credentials controlling 3,000+ hosted MCP server applications. https://blog.gitguardian.com/breaking-mcp-server-hosting/
 
 [22] Coalition for Secure AI (CoSAI) / OASIS Workstream 4. MCP Security Taxonomy: Secure Design Patterns for Agentic Systems. Approved January 8, 2026; published January 27, 2026. Comprehensive classification of ~40 threats across 12 categories covering all-local, single-tenant, and multi-tenant MCP deployments, with contributors including Google, IBM, Microsoft, Meta, NVIDIA, PayPal, and Zscaler. https://github.com/cosai-oasis/ws4-secure-design-agentic-systems/blob/main/model-context-protocol-security.md
+
+[23] CVE-2026-25536: MCP TypeScript SDK (`@modelcontextprotocol/sdk`). CVSS 7.1. Cross-client data leak when a server object or a transport object is shared between clients. Affects versions 1.10.0 to 1.25.3; fixed in 1.26.0. https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-345p-7cg4-v4c7 / https://nvd.nist.gov/vuln/detail/CVE-2026-25536
+
+[24] CVE-2025-68143 / CVE-2025-68144 / CVE-2025-68145: `mcp-server-git`, the MCP reference Git server. NVD CVSS 3.1 scores: 8.8 / 7.1 / 9.1. GitHub CVSS 4.0 scores: 6.5 / 6.3 / 6.4. Unrestricted repository creation, argument injection, and missing path validation. Fixed in 2025.9.25 (CVE-2025-68143) and 2025.12.18 (the other two). https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-5cgr-j3jf-jw3v / https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-9xwc-hfwc-8w59 / https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-j22h-9j4x-23w5
+
+[25] CVE-2025-53967: Framelink Figma MCP Server (`figma-developer-mcp`). CVSS 8.0 (CVE record) / 7.5 (GitHub advisory). Command injection through a `curl` command built from tool input. Fixed in 0.6.3. https://github.com/advisories/GHSA-gxw4-4fc5-9gr5 / https://nvd.nist.gov/vuln/detail/CVE-2025-53967
+
+[26] CVE-2026-33032: nginx-ui. CVSS 9.8. Missing authentication on an MCP endpoint. The source code of release 2.3.4 adds the missing check, but the CVE record lists 2.3.5 and earlier as affected. https://github.com/0xJacky/nginx-ui/security/advisories/GHSA-h6c2-x2m2-mwhf / https://nvd.nist.gov/vuln/detail/CVE-2026-33032
+
+[27] Zhou, H., et al. A First Measurement Study on Authentication Security in Real-World Remote MCP Servers. arXiv:2605.22333, May 2026. Source for the authentication figures in Section 7.1 (Table 2 of the paper). https://arxiv.org/abs/2605.22333
+
+[28] Li, X. and Gao, X. A First Look at the Security Issues in the Model Context Protocol Ecosystem. arXiv:2510.16558, October 2025, revised April 2026. Accepted at DSN 2026. Analysis of 67,057 servers across six public registries. https://arxiv.org/abs/2510.16558

@@ -115,6 +115,9 @@ Copy this checklist into your project's issue tracker or planning document at th
 
 ## Authorization Hardening (HTTP Transport)
 
+- [ ] Every endpoint and method that receives MCP messages, sends MCP messages, or ends a session requires authentication (7.1)
+- [ ] IP allowlist (if supported): an empty or missing list denies all requests, and only an explicit setting turns the feature off (7.1)
+- [ ] Routing data is kept separate, so that concurrent clients never receive each other's messages (6.2)
 - [ ] Tokens are validated for audience (`aud` claim matches server URI) (7.6.1)
 - [ ] Resource indicators (RFC 8707) are included in token requests (7.6.2)
 - [ ] Client tokens are never forwarded to backend APIs (7.6.3)
