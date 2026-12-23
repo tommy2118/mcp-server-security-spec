@@ -8,6 +8,8 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Added
 
+- Added Appendix B to SPEC.md for servers that accept protocol versions earlier than MCP 2026-07-28. It holds the session requirements that were in 6.2, and adds: authenticate every request in a session, bind each session to its user, and never put a session ID in a URL ([source](https://modelcontextprotocol.io/docs/2025-11-25/tutorials/security/security_best_practices))
+- Added the MCP 2026-07-28 specification, authorization, and security best practices pages as references [36], [37], and [38]
 - Added client isolation requirements to SPEC.md 6.2, and CVE-2026-25536 as reference [23] and as an example in THREAT_MODEL.md T11 ([source](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-345p-7cg4-v4c7))
 - Added requirements to SPEC.md 7.1 for authentication on every MCP endpoint and method and for empty or missing IP allowlists, and CVE-2026-33032 as reference [26] and as an example in THREAT_MODEL.md T11 ([source](https://github.com/0xJacky/nginx-ui/security/advisories/GHSA-h6c2-x2m2-mwhf))
 - Added figures on authentication in remote MCP servers to SPEC.md 7.1, with reference [27] ([source](https://arxiv.org/abs/2605.22333))
@@ -37,6 +39,8 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Changed
 
+- Changed the protocol baseline from MCP 2025-11-25 to MCP 2026-07-28, which has no protocol sessions. SPEC.md 6.2 no longer requires session IDs, and 12.4, 15.2, THREAT_MODEL.md T11, CHECKLIST.md, and COMPLIANCE_MATRIX.md match it ([source](https://modelcontextprotocol.io/specification/2026-07-28/changelog))
+- Corrected two session rules while moving them to Appendix B. The server returns the session ID in the `initialize` response, not in every response. An unknown or ended session gets `404`, not `400` ([source](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports))
 - Rechecked the older statistics and incidents against their sources, and corrected the ones that did not match
 - Corrected the OAuth metadata discovery description and scenario in THREAT_MODEL.md T5: discovery starts from the MCP server's Protected Resource Metadata ([source](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization))
 - Corrected SPEC.md 5.5: input validation errors are tool results with `isError: true`, not `-32602` protocol errors. Matched the tests in SPEC.md 12.3 and 12.5, and added a COMPLIANCE_MATRIX.md line ([source](https://modelcontextprotocol.io/specification/2025-11-25/server/tools))

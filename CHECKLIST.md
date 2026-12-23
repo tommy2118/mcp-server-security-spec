@@ -117,7 +117,9 @@ Copy this checklist into your project's issue tracker or planning document at th
 
 ## Authorization Hardening (HTTP Transport)
 
-- [ ] Every endpoint and method that receives MCP messages, sends MCP messages, or ends a session requires authentication (7.1)
+- [ ] Every endpoint and method that receives or sends MCP messages requires authentication (7.1)
+- [ ] No earlier request, connection, or session ID establishes identity or permissions (6.2)
+- [ ] If the server accepts a protocol version earlier than MCP 2026-07-28, it meets SPEC.md Appendix B
 - [ ] IP allowlist (if supported): an empty or missing list denies all requests, and only an explicit setting turns the feature off (7.1)
 - [ ] Routing data is kept separate, so that concurrent clients never receive each other's messages (6.2)
 - [ ] Tokens are validated for audience (`aud` claim matches server URI) (7.6.1)

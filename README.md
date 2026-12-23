@@ -54,6 +54,10 @@ MCP servers sit between an LLM and backend systems with real authority. The LLM-
 15. **Server Profiles** --- thin adapter, HTTP/proxy, stateful auth, filesystem/CLI with applicability matrix
 16. **Resources, Prompts, and Elicitation** --- resource security, prompt hygiene, elicitation phishing, sampling controls
 
+### Appendices
+- **Appendix A** --- references and sources
+- **Appendix B** --- requirements for servers that accept protocol versions earlier than MCP 2026-07-28
+
 ## Quick Start
 
 If you're building a new MCP server, start with:
