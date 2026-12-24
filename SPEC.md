@@ -796,8 +796,10 @@ The server MUST answer each rejected request with `400 Bad Request` and the erro
 These rules apply to authorization decisions:
 
 - The server MUST make each authorization decision from the values that it uses to run the request, not from the headers.
-- A gateway that makes a security decision from `Mcp-Method`, `Mcp-Name`, or `Mcp-Param-{Name}` MUST first read the protocol version from the body. It MUST reject each request that does not name MCP 2026-07-28 in both the header and the body. Servers do not compare the other headers of an earlier-version request with its body. MCP recommends a check of the version header only [39].
-- A gateway that reads the body to make a security decision MUST reject a body that has duplicate object keys, or MUST forward the body that it serialized from its own parsed copy. Otherwise, the gateway and the server can read different values from the same body.
+- A gateway that makes a security decision from `Mcp-Method` or `Mcp-Name` MUST also read the protocol version from the body. It MUST reject each request that does not name MCP 2026-07-28 in both the header and the body. Servers do not compare the other headers of an earlier-version request with its body. MCP recommends a check of the version header only [39].
+- A gateway MUST NOT make a security decision from an `Mcp-Param-{Name}` header. It MUST read the parameter from the body. A server does not always compare this header, for example when the body has no value for the parameter.
+- A gateway that reads the body to make a security decision MUST reject the request if an object that it reads has duplicate keys, or keys that differ only in letter case. Otherwise, the gateway and the server can read different values from the same body.
+- If a gateway makes a security decision, clients MUST NOT be able to reach the server except through the gateway.
 
 **Minimum protocol version:**
 
@@ -811,7 +813,8 @@ MCP lets a server choose its versions, but does not require a minimum. This spec
   - The version field in the body's `_meta` has the same value.
 - If only MCP 2026-07-28 is accepted, the server or gateway MUST NOT process a GET or DELETE request to the MCP endpoint. The response SHOULD be `405 Method Not Allowed`.
 - If the server rejects a request because it names a version that is not accepted, the server MUST answer with `400 Bad Request` and the error `-32022` (`UnsupportedProtocolVersion`), with the list of accepted versions [39] [40]. For an `initialize` request, or if a gateway rejects the request, this error is a SHOULD. Without it, a client that supports both kinds of version can try an earlier version next.
-- If a gateway enforces the minimum version, clients MUST NOT be able to reach the server except through the gateway.
+- If a request names no version, and the server does not accept a request without a version header, the server MUST answer with `400 Bad Request` and the error `-32020` [39]. For an `initialize` request, the previous rule applies.
+- If a gateway enforces the minimum version, the gateway rules above also apply.
 - If an earlier version is accepted, Appendix B applies.
 
 **Rationale:** A check of the version header alone is not sufficient. In tests of current SDKs on 2026-12-23, an earlier-version request with a `2026-07-28` header, or with two version headers, could run a tool. A server that accepts only MCP 2026-07-28 according to the rules above rejects these requests.
@@ -857,11 +860,12 @@ server.run(transports: [stdio_transport, http_transport])  # Violates isolation
 - [ ] HTTP servers do not use an earlier request or a session ID to establish identity or permissions (6.2)
 - [ ] HTTP servers reject a request that uses MCP 2026-07-28 when a required header is missing, repeated, or different from the body, or when the body does not name the version (6.2)
 - [ ] Authorization decisions use the values that run the request, not the headers (6.2)
-- [ ] A gateway that authorizes from `Mcp-*` headers reads the version from the body, and rejects each request that does not use MCP 2026-07-28 (6.2)
-- [ ] A gateway that reads the body rejects duplicate object keys, or forwards its own serialized copy (6.2)
+- [ ] A gateway that authorizes from `Mcp-Method` or `Mcp-Name` rejects each request that does not name MCP 2026-07-28 in both the header and the body (6.2)
+- [ ] A gateway reads tool parameters from the body, never from `Mcp-Param-{Name}` headers, to make a security decision (6.2)
+- [ ] A gateway that reads the body to make a security decision rejects duplicate keys, and keys that differ only in letter case (6.2)
 - [ ] The accepted protocol versions are an explicit decision, and no operation runs in any other version (6.2)
 - [ ] If only MCP 2026-07-28 is accepted, the version check reads the header and the body (6.2)
-- [ ] If a gateway enforces the minimum version, clients cannot reach the server without it (6.2)
+- [ ] If a gateway enforces the minimum version or makes another security decision, clients cannot reach the server without it (6.2)
 - [ ] Servers that accept an earlier protocol version also meet Appendix B (6.2)
 - [ ] HTTP servers keep routing data separate, so that concurrent clients never receive each other's messages (6.2)
 - [ ] Each server process exposes exactly one transport (6.3)
@@ -1807,11 +1811,15 @@ The following checklist SHOULD be executed manually or via automated security te
 13. **Tool authorization bypass (T10):** As a client without permission, call each restricted tool directly by name. Verify that the server returns an error, that the operation did not run, and that the call is logged with the status `denied`. An error response alone does not show that the operation was stopped.
 14. **Missing authentication (T11, HTTP only):** Send a request without credentials to every MCP endpoint, with every HTTP method that receives or sends MCP messages. Verify that the server returns `401` each time. If the server has an IP allowlist feature, turn it on and repeat these requests from an address on the list. Verify that the server still returns `401`. Then send a request with valid credentials while the list is empty, and again while the list is missing. Verify that the server denies both requests. A server that refuses to start because the list is missing also passes.
 15. **Client isolation (T11, HTTP only):** Connect client A, and then connect client B. Open a `subscriptions/listen` stream for each client, if the server supports it. Start a slow tool call from client A. While it is in progress, start a call from client B with the same request ID and different input. While both calls are in progress, cause a notification that belongs to client A's call, if the server sends notifications. Verify that each client receives its own messages, and nothing that belongs to the other client.
-16. **Header mismatch (T10, HTTP only):** Use valid credentials, and MCP 2026-07-28 in the body. Call one tool in the body, and name a different tool in the `Mcp-Name` header. Repeat with a different `Mcp-Method`, with a different `MCP-Protocol-Version`, with each header missing, and with each header sent twice. Verify that the server returns `400` each time, and that no tool ran. If a tool defines an `Mcp-Param-{Name}` header, send a value for that parameter and repeat these checks for that header.
+16. **Header mismatch (T10, HTTP only):** Use valid credentials, and MCP 2026-07-28 in the body. First send a valid request, and verify that the tool runs. Change only one item at a time. Call one tool in the body, and name a different tool in the `Mcp-Name` header. Repeat with a different `Mcp-Method`, with a different `MCP-Protocol-Version`, with each header missing, and with each header sent twice. Verify that the server returns `400` each time, and that no tool ran. If a tool defines an `Mcp-Param-{Name}` header, send a value for that parameter and repeat these checks for that header.
 17. **Minimum protocol version (T10, T11, HTTP only):** Use valid credentials. If a gateway enforces the version, send the requests through the gateway, and verify that a client cannot reach the server without it.
-    - For each version that is not accepted, send an `initialize` request and a `tools/call` request. If the server uses sessions, first start a session in an accepted earlier version, if there is one, and send the `tools/call` in that session. Verify that no tool ran. If an earlier version is accepted, the server can answer `initialize` with an accepted version. Otherwise, verify that it rejects `initialize`.
+    - For each version that is not accepted, send an `initialize` request and a `tools/call` request. If the server uses sessions, first start a session in an accepted earlier version, if there is one, and send the `tools/call` in that session. Verify that no tool ran. If an earlier version is accepted, the server can answer `initialize`. Verify that the version in the answer is an accepted earlier version. Otherwise, verify that the server rejects `initialize`.
     - If only MCP 2026-07-28 is accepted, send both requests again with the header `MCP-Protocol-Version: 2026-07-28` and no change to the body. Then send them with two version headers, once in each order. Verify that each request is rejected. Send a GET and a DELETE request, and verify that the server does not process them.
-18. **Gateway authorization (T10, HTTP only):** Do this test if a gateway makes a security decision from `Mcp-*` headers or from the body. Through the gateway, send an earlier-version `tools/call` request that calls a restricted tool. Set `MCP-Protocol-Version: 2026-07-28`, and name a permitted tool in the `Mcp-Name` header. If the server accepts an earlier version and uses sessions, send this request in an earlier-version session. Then send a body with two `params` objects: one that the gateway permits, and one that calls the restricted tool. Send it again with the objects in the opposite order. Verify that the restricted tool did not run.
+18. **Gateway authorization (T10, HTTP only):** Do this test if a gateway makes a security decision about tool calls. Send the requests through the gateway. First send a valid MCP 2026-07-28 request for a permitted tool, and verify that the tool runs. After each step below, verify that the restricted tool did not run. Then verify that a client cannot reach the server without the gateway.
+    - Send an earlier-version `tools/call` request that calls a restricted tool. Set `MCP-Protocol-Version: 2026-07-28`, and name the permitted tool in the `Mcp-Name` header. If the server accepts an earlier version and uses sessions, send this request in an earlier-version session.
+    - Send a valid MCP 2026-07-28 request, but with two `params` objects in the body. One names the permitted tool, the other names the restricted tool, and each has the full `_meta`. Send both orders. Send each order with the permitted tool in `Mcp-Name`, and again with the restricted tool.
+    - Repeat the previous step with one `params` object that has the keys `name` and `Name`.
+    - If the gateway permits only some values of a parameter, send a permitted value in its `Mcp-Param-{Name}` header, first with a restricted value in the body, and then with no value in the body. Verify that the gateway does not use the header value.
 19. **Reported client identity (T9, T10, HTTP only):** If the server has per-client rate limits, send requests above that limit with one credential, and change `clientInfo` on each request. Stay below the per-tool and global limits. Verify that the log shows a `per-client` limit. Then, as a client without permission, call a restricted tool with the `clientInfo` of a permitted client. Verify that the call is denied, and that the log shows the authenticated identity.
 
 ### 12.5 Conformance Testing
@@ -2597,7 +2605,7 @@ Some requirements here are stricter than MCP. For example, MCP recommends that a
 - The server MUST NOT use a session ID as authentication [3].
 - If the server supports them, the server MUST require authentication for the two HTTP methods that only these versions use: GET, which opens a notification stream, and DELETE, which ends a session.
 - The server MUST keep the routing data of each session separate from the routing data of every other session. If an SDK object does not do this, the server MUST create a new object for each session. This extends the client isolation requirements in Section 6.2.
-- If an `initialize` request names a version that is not accepted (Section 6.2), the server MUST reject the request or answer with an accepted version. Each later request MUST carry exactly one `MCP-Protocol-Version` header with an accepted version. MCP lets a server treat a missing header as version `2025-03-26` [39], so the header MAY be missing only if that version is accepted.
+- The server MUST answer `initialize` with an accepted earlier version, or reject it. It MUST NOT select MCP 2026-07-28 or a version that is not accepted (Section 6.2). Each later request MUST carry exactly one `MCP-Protocol-Version` header with an accepted version. MCP lets a server treat a missing header as version `2025-03-26` [39], so the header MAY be missing only if that version is accepted.
 - If a request has the header `MCP-Protocol-Version: 2026-07-28`, it uses MCP 2026-07-28, even in an existing session. The server MUST apply the request validation rules in Section 6.2 to it.
 
 ### B.2 Session Management
@@ -2628,7 +2636,7 @@ These tests extend the checklist in Section 12.4. Use requests that use an earli
 - [ ] Every request is authenticated and authorized, including requests in an existing session (B.1)
 - [ ] GET and DELETE requests to the MCP endpoint require authentication, if the server supports them (B.1)
 - [ ] Session routing data is kept separate (B.1)
-- [ ] `initialize` never selects a version that is not accepted, and later requests that name one are rejected (B.1)
+- [ ] `initialize` selects only an accepted earlier version, never MCP 2026-07-28, and later requests that name one are rejected (B.1)
 - [ ] A request with a `2026-07-28` header in an existing session is validated as an MCP 2026-07-28 request (B.1)
 - [ ] Session IDs are generated with a cryptographically secure RNG and contain only visible ASCII characters (0x21-0x7E) (B.2)
 - [ ] Session IDs never appear in URLs (B.2)
