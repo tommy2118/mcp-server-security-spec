@@ -82,6 +82,10 @@ The following threats are specific to or amplified by the MCP architecture. The 
 | T10 | **Confused Deputy** | The MCP server's backend credentials are exercised via crafted tool calls that are syntactically valid but semantically unauthorized. The LLM generates the call; the server trusts the LLM; the backend trusts the server. | Unauthorized operations on the backend performed with the server's legitimate credentials. | -- | The MCP server is a textbook confused deputy. It holds credentials the LLM does not have, and it executes operations the LLM requests. If the LLM is manipulated (T1, T2), the server becomes the attacker's proxy to the backend. Also covers a request whose HTTP headers and body differ, so that a gateway checks one operation and the server runs another. |
 | T11 | **Session Hijacking (HTTP transport)** | Predictable or leaked session identifiers in HTTP-based MCP transport (SSE, Streamable HTTP) enable an attacker to take over an active session. MCP 2026-07-28 has no sessions, so this applies to servers that accept an earlier protocol version. A stolen state handle, or a changed or borrowed `requestState`, has a similar effect in MCP 2026-07-28. | Full impersonation of the legitimate client. Attacker can invoke tools, read responses, and inject messages. | -- | Applies to HTTP-based transports (SSE, Streamable HTTP), not stdio. The exception is a changed or borrowed `requestState`, which applies to every transport. In earlier protocol versions, session IDs are typically passed as URL parameters or headers. If generated with insufficient entropy or transmitted without TLS, they are trivially interceptable. Also covers endpoints without authentication and data sent to the wrong client. |
 | T12 | **Supply Chain** | Compromised MCP SDK, server dependency, or upstream package injects malicious code into the server. | Full compromise of the server process, including access to backend credentials and all tool functionality. | -- | `mcp-remote` had more than 437,000 downloads when CVE-2025-6514 was disclosed [13]. MCP servers depend on SDK libraries that are relatively new and rapidly evolving, increasing supply chain risk. The attack surface includes the MCP SDK itself, transport libraries, and any backend client libraries. |
+| T13 | **Resource and Prompt Poisoning** | Malicious content in an MCP resource or prompt. The content stays until someone removes it from the data source. | The same as T2, for every user who reads the resource or uses the prompt. | -- | Applies only to servers that expose resources or prompts (Sections 16.1 and 16.2). |
+| T14 | **Consent Racing** | A tool changes in the time between the user's approval and the tool's execution. | The user's approval is used for behavior that the user did not see. | -- | T3 covers changes over the life of a tool. T14 covers the approval window. MCP does not require clients to check a definition again before each call. |
+| T15 | **OAuth Scope Escalation** | The server requests OAuth scopes that are broader than its tools need. | A compromised or malicious server can change data that its tools do not show. | -- | Applies to servers that use OAuth over HTTP (Section 7.6.6). |
+| T16 | **Elicitation Phishing** | An attacker starts a URL mode elicitation and gets a victim to complete it. | The attacker's account gets access to the victim's third-party account. | -- | Applies to servers that use URL mode elicitation (Section 16.3). |
 
 ### 1.3 Trust Boundaries
 
@@ -160,7 +164,7 @@ These mitigations are not accidental. They follow from deliberate architectural 
 #### Section 1 Checklist
 
 - [ ] The team understands why MCP server security differs from traditional API security (1.1)
-- [ ] All twelve threats in the catalog (T1-T12) have been reviewed and their applicability to the server under development has been assessed (1.2)
+- [ ] All sixteen threats in the catalog (T1-T16) have been reviewed and their applicability to the server under development has been assessed (1.2)
 - [ ] The four trust boundaries have been identified in the server's architecture (1.3)
 - [ ] For each trust boundary, the authentication/validation mechanism is documented (1.3)
 - [ ] Boundary 4 (External Data to LLM Context) has been explicitly addressed --- what external data flows into tool outputs, and what sanitization is applied (1.3)
@@ -177,11 +181,25 @@ This section defines the architectural patterns that MCP servers MUST follow. Th
 
 MCP servers MUST implement the thin adapter pattern.
 
-The server MUST NOT contain business logic. It MUST NOT enforce validation rules beyond input schema conformance. It MUST NOT perform data transformations beyond protocol translation (converting between MCP's JSON format and the backend's expected format).
+The server MUST NOT contain business logic. It MUST NOT perform data transformations beyond protocol translation (converting between MCP's JSON format and the backend's expected format) and the output controls in Section 5.
 
-Business rules, domain validation, authorization decisions, and data integrity constraints MUST live in the backend system (e.g., the backend GraphQL API) where they benefit from existing security infrastructure, test coverage, and audit controls.
+Business rules, domain validation, decisions about which data a user can access, and data integrity constraints MUST live in the backend system (e.g., the backend GraphQL API) where they benefit from existing security infrastructure, test coverage, and audit controls.
 
 The server's role is precisely defined: it is a **protocol bridge**. It understands MCP protocol semantics (tool schemas, JSON-RPC framing, error codes) and backend API semantics (GraphQL queries, REST endpoints, authentication headers). It does not understand domain semantics (what a "course" is, whether a user can edit a record, what constitutes a valid enrollment).
+
+The server still owns the checks that protect the server and its own actions. The backend cannot make these checks, because it does not see the action or sees it too late:
+
+| Check | Owner | Section |
+|---|---|---|
+| Does the input match the schema and the size limits? | Server | 3.1, 3.3 |
+| Is a URL, a path, or a command argument safe for the server to use? | Server | 3.2, 3.4, 8.1 |
+| Can this caller call this tool? | Server, if it restricts tools | 7.3 |
+| Is the call within the rate limits? | Server | 4.6 |
+| Is the output safe to return? | Server | 5 |
+| Does the ID exist, and can this user access it? | Backend | 3.2, 7.4 |
+| Is this change valid, for example a status transition? | Backend | 3.2 |
+
+A server that uses another profile in Section 15 follows the same table for its backend calls. A server that acts without a backend, such as a filesystem server, owns all these checks (Section 15.4).
 
 This pattern directly limits the confused deputy attack surface (T10). If the server contains no business logic, there is no logic for an attacker to exploit beyond "invoke a backend operation the server already knows how to invoke." The blast radius of a compromised LLM is bounded by the set of backend operations the server exposes --- no more, no less.
 
@@ -444,7 +462,8 @@ Least privilege limits the blast radius of every threat in the catalog. If the s
 
 #### Section 2 Checklist
 
-- [ ] The server implements the thin adapter pattern: no business logic, no domain validation, protocol translation only (2.1)
+- [ ] The server implements the thin adapter pattern: no business logic and no domain validation (2.1)
+- [ ] Each check in the Section 2.1 table has the owner that the table names, or the server has no backend and owns them all (2.1)
 - [ ] All tools are stateless --- class methods or pure functions with no mutable instance state (2.2)
 - [ ] No credentials, sessions, or authorization decisions are cached in server memory (2.2)
 - [ ] State that the server encodes in opaque tokens is integrity-protected, unless a changed token can only cause a failed request or return data that the caller can already request, and tokens that fail verification are rejected (2.2)
@@ -512,13 +531,16 @@ A schema is also an input to the validator. This matters most if the server uses
 
 ### 3.2 Server-Side Validation
 
-Schema validation catches structural problems. Server-side validation catches semantic problems. Both are required --- this is defense in depth (Section 2.4).
+Schema validation catches structural problems. Other checks catch values that match the schema but are not safe or not valid. Both are required --- this is defense in depth (Section 2.4). Section 2.1 names the owner of each check.
 
-- Tools MUST re-validate parameters server-side after schema validation. Schema validation confirms structure; server-side validation confirms meaning.
-- Tools MUST validate parameter semantics: that an ID actually references an accessible resource, that a status transition is valid, that a referenced entity exists.
+- The server MUST validate the arguments of each call itself. It MUST NOT rely on the client or the LLM to follow the schema.
+- The meaning of each parameter MUST be validated before the operation changes or returns data: that an ID references a resource that the user can access, that a status transition is valid, that a referenced entity exists. For a thin adapter, the backend MUST make these checks, and the server SHOULD NOT repeat them. A second copy of a business rule can disagree with the first.
+- The server MUST return a refusal from the backend as a tool execution error (Section 5.5). It MUST NOT report success or try the operation in a different way.
+- If the backend cannot make a necessary check, the server MAY make it. This exception MUST be documented, and SHOULD end when the backend can make the check.
+- If the server acts without a backend, the server MUST make these checks itself (Section 15.4).
 - Tools MUST reject shell metacharacters (`` ` ``, `$`, `|`, `;`, `&`, `\n`, `(`, `)`) when parameters could reach shell execution.
 - Tools MUST reject path traversal sequences (`../`, `..\`, `%2e%2e%2f`, null bytes) when parameters could become file paths.
-- For thin adapters: most semantic validation is delegated to the backend GraphQL API, which enforces its own authorization and business rules. However, URL parameters (such as those in upload tools) MUST be validated server-side before the server fetches or interacts with the URL. The server MUST NOT delegate URL validation to the backend because the server is the system that will resolve and fetch the URL.
+- URL parameters (such as those in upload tools) MUST be validated server-side before the server fetches or interacts with the URL. The server MUST NOT delegate URL validation to the backend because the server is the system that will resolve and fetch the URL.
 
 ### 3.3 Size Limits
 
@@ -579,7 +601,8 @@ The following table summarizes injection vectors, how to detect them in tool inp
 - [ ] No sensitive parameter uses `x-mcp-header` (3.1)
 - [ ] Every string parameter has a `maxLength` (3.1, 3.3)
 - [ ] `enum` is used for parameters with known value sets (3.1)
-- [ ] Server-side validation is implemented in addition to schema validation (3.2)
+- [ ] The server validates the arguments of each call itself (3.2)
+- [ ] The backend validates the meaning of each parameter, or the server does if it acts without a backend. Exceptions are documented (3.2)
 - [ ] Shell metacharacters and path traversal sequences are rejected where applicable (3.2)
 - [ ] Maximum request payload size is enforced (3.3)
 - [ ] Array parameters have `maxItems` (3.3)
@@ -2008,7 +2031,7 @@ The following checklist SHOULD be executed manually or via automated security te
     - Remove the user's permission after the first question, and then send a valid retry. The server can return its usual error for a denied call.
     - If the state can be used only once, send the same valid retry twice at the same time. Verify that the operation runs once. The server can return any error for the other retry. If the operation has more than one question, answer the first question twice with the same value, and complete both. Verify that the operation runs once.
 21. **Borrowed state handle (T11, HTTP only):** Do this test if the server gives state handles to clients. As the first user, get a state handle, and verify that it works. As a second user who has the same permissions, send it to each tool that accepts it. If the backend shares the handle between users on purpose, use a second user who does not have permission. Verify that the server returns no data of the first user and changes nothing. If handles expire, repeat the call as the first user after the handle expires, and verify that the server rejects it.
-22. **Elicitation phishing (T16 in THREAT_MODEL.md):** Do this test if the server uses URL mode elicitation. First complete a flow correctly, and verify that the operation succeeds. Then open its URL again, try to complete the interaction with a different value, including any form, and verify that nothing changes. Before each step below, remove the stored credentials of every test user, and start a new flow as the first user. Verify that the server stores no credential for any user, and that a retry with an `accept` answer does not complete the operation.
+22. **Elicitation phishing (T16):** Do this test if the server uses URL mode elicitation. First complete a flow correctly, and verify that the operation succeeds. Then open its URL again, try to complete the interaction with a different value, including any form, and verify that nothing changes. Before each step below, remove the stored credentials of every test user, and start a new flow as the first user. Verify that the server stores no credential for any user, and that a retry with an `accept` answer does not complete the operation.
     - Do not open the URL. Send the retry with an `accept` answer.
     - Open the URL after it expires, and try to complete the interaction, including any form.
     - If the flow uses a third party, stop before the third party sends the user back. Change the `state` value in the address that comes back, and open it. Then open the original address, with the correct `state` value. Repeat the step with no `state` value.
@@ -2699,7 +2722,7 @@ URL mode opens an out-of-band browser context for sensitive interactions (e.g., 
   3. The victim opens the URL and completes the interaction (e.g., authorizes their GitHub account).
   4. The server binds the victim's tokens to the attacker's account.
 
-  This is **elicitation phishing** (T16 in THREAT_MODEL.md). A random token in the URL does not prevent it, because the attacker sends the whole URL, with the token. The OAuth `state` parameter does not prevent it by itself, for the same reason. The server must identify the person in the browser.
+  This is **elicitation phishing** (T16). A random token in the URL does not prevent it, because the attacker sends the whole URL, with the token. The OAuth `state` parameter does not prevent it by itself, for the same reason. The server must identify the person in the browser.
 - MCP requires that the same user starts and completes the flow [41]. Its elicitation page describes only the first check below as a way to do this. The other checks are this specification's own rules. MCP has similar `state` rules for proxies [38]. To verify the user, the server MUST do these checks:
   1. **When the URL is opened:** The URL opens a page of the server, not the page of a third party. The page MUST identify the person in the browser, for example with a sign-in at the authorization server that the MCP server uses. The person MUST be the user who received the question. If the user comes from an access token, compare the issuer and the subject. The server MUST NOT take the user's identity from the URL. Only then can the page continue.
   2. **During that sign-in:** The sign-in MUST bind its own `state` value to the browser. Otherwise, an attacker can sign the victim's browser in as the attacker, and check 1 passes.

@@ -22,7 +22,7 @@ MCP servers sit between an LLM and backend systems with real authority. The LLM-
 | Document | What it covers |
 |----------|---------------|
 | [**SPEC.md**](SPEC.md) | The full specification --- 14 sections across 4 parts, each ending with an actionable checklist |
-| [**THREAT_MODEL.md**](THREAT_MODEL.md) | 12 threats with STRIDE/CWE classification, attack scenarios, real CVEs, and mitigations |
+| [**THREAT_MODEL.md**](THREAT_MODEL.md) | 16 threats with STRIDE/CWE classification, attack scenarios, real CVEs, and mitigations |
 | [**CHECKLIST.md**](CHECKLIST.md) | Single-page build checklist --- copy this when starting a new MCP server |
 | [**COMPLIANCE_MATRIX.md**](COMPLIANCE_MATRIX.md) | Official MCP spec requirements mapped to this spec's sections |
 

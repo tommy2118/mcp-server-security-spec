@@ -12,17 +12,17 @@ This matrix maps official MCP specification requirements (version 2026-07-28, an
 | MCP Spec Requirement | Source | This Spec | Thin Adapter Status | Notes |
 |----------------------|--------|-----------|---------------------|-------|
 | Every tool MUST define an `input_schema` | MCP Spec: Tools | 3.1 | Compliant | All tools define input schemas with types and required fields. |
-| Validate all tool inputs against schema | MCP Spec: Tools | 3.1, 3.2 | Partial | Schema validation is in place. `additionalProperties: false` is not consistently set. `maxLength` and `maxItems` missing on many parameters. See Gap 4. |
+| Validate all tool inputs against schema | MCP Spec: Tools | 3.1, 3.2 | Partial | Schema validation is in place. `additionalProperties: false` is not consistently set. `maxLength` and `maxItems` missing on many parameters. |
 | Implement access controls on tools | MCP Spec: Security | 7.3, 7.4 | Partial | Backend delegates authorization via API. No tool-level visibility controls or per-category enable/disable. |
-| Rate limit tool invocations | MCP Spec: Security | 4.6 | Not Implemented | No per-tool, per-client, or global rate limiting. See Gap 2. |
+| Rate limit tool invocations | MCP Spec: Security | 4.6 | Not Implemented | No per-tool, per-client, or global rate limiting. |
 | Sanitize tool outputs | MCP Spec: Security | 5.1, 5.2 | Implemented | Error handling sanitizes error responses. HTML stripping and credential redaction in output formatting. |
 | Return input validation errors as tool execution errors (`isError: true`) | MCP Spec: Tools | 5.5 | Not assessed | Verify that tool arguments that fail validation do not return `-32602`. |
 | Support JSON Schema 2020-12, and return an error for an unsupported version (MUST) | MCP Spec: Base Protocol | 3.1 | Not assessed | Verify the default version of the validator. |
 | Do not mark sensitive parameters with `x-mcp-header` (SHOULD NOT) | MCP Spec: Tools | 3.1 | N/A | Applies to servers that use `x-mcp-header`. |
 | Do not automatically open network addresses from `$ref` (MUST NOT) | MCP Spec: Base Protocol | 3.1 | Not assessed | Verify the validator's settings. |
-| Include tool annotations | MCP Spec: Tools | 4.3 | Not Implemented | No `readOnlyHint`, `destructiveHint`, `idempotentHint`, or `openWorldHint` on any tool. See Gap 1. |
+| Include tool annotations | MCP Spec: Tools | 4.3 | Not Implemented | No `readOnlyHint`, `destructiveHint`, `idempotentHint`, or `openWorldHint` on any tool. |
 | Tool names MUST be unique within server | MCP Spec: Tools | 4.1 | Compliant | All tools use a namespace prefix with unique names. |
-| Tool descriptions MUST accurately describe behavior | MCP Spec: Tools | 4.2 | Partial | Descriptions exist but have not been audited for instruction-like patterns. See Gap 6. |
+| Tool descriptions MUST accurately describe behavior | MCP Spec: Tools | 4.2 | Partial | Descriptions exist but have not been audited for instruction-like patterns. |
 | Tools MUST NOT expose sensitive operations without confirmation | MCP Spec: Security | 7.3 | Partial | Destructive tools exist but lack additional authorization gates. Backend enforces authorization. |
 
 ---
@@ -82,9 +82,9 @@ This matrix maps official MCP specification requirements (version 2026-07-28, an
 
 | MCP Spec Requirement | Source | This Spec | Thin Adapter Status | Notes |
 |----------------------|--------|-----------|---------------------|-------|
-| Log tool invocations | MCP Spec: Security | 9 | Not Implemented | No structured logging of tool calls. See Gap 3. |
+| Log tool invocations | MCP Spec: Security | 9 | Not Implemented | No structured logging of tool calls. |
 | Log messages MUST NOT contain credentials | MCP Spec: Security | 9 | Compliant | No credentials in logs. Logging is minimal, so the risk surface is small. |
-| Log messages MUST NOT contain PII | MCP Spec: Security | 9 | Compliant | Minimal logging currently produces no PII. Structured logging (Gap 3) will need to maintain this. |
+| Log messages MUST NOT contain PII | MCP Spec: Security | 9 | Compliant | Minimal logging currently produces no PII. Structured logging will need to maintain this. |
 | Log security-relevant events | MCP Spec: Security | 9 | Partial | Startup validation errors are surfaced. Runtime errors returned to client but not systematically logged. |
 
 ---
@@ -102,8 +102,8 @@ This matrix maps official MCP specification requirements (version 2026-07-28, an
 | Prevent path traversal | MCP Spec: Security | 2.3, 3.5 | Implemented | No filesystem access in codebase. Thin adapter pattern eliminates the vector. |
 | Prevent code injection | MCP Spec: Security | 2.3, 3.5 | Implemented | No `eval`, `instance_eval`, `send` on tool inputs. Parameterized API variables used exclusively. |
 | Use parameterized queries (not string interpolation) | MCP Spec: Security | 3.5 | Implemented | All API queries use parameterized variables. No string interpolation into queries. |
-| Pin dependencies and scan for vulnerabilities | MCP Spec: Security | 11.3 | Partial | Lock file committed (pinning). No automated vulnerability scanning in CI. See Gap 7. |
-| Defend against ATPA (output-based injection) | MCP Spec: Security | 5.4 | Not Implemented | User-generated content flows back unsanitized. No prompt injection pattern scanning on outputs. See Gap 8. |
+| Pin dependencies and scan for vulnerabilities | MCP Spec: Security | 11.3 | Partial | Lock file committed (pinning). No automated vulnerability scanning in CI. |
+| Defend against ATPA (output-based injection) | MCP Spec: Security | 5.4 | Not Implemented | User-generated content flows back unsanitized. No prompt injection pattern scanning on outputs. |
 | Enforce TLS certificate verification | MCP Spec: Security | 8.3 | Implemented | Default SSL verification. Certificate verification not disabled anywhere in codebase. |
 
 ---
