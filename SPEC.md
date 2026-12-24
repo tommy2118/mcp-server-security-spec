@@ -80,7 +80,7 @@ The following threats are specific to or amplified by the MCP architecture. The 
 | T8 | **Code Injection** | Tool input parameters are interpreted as code via `eval()`, `instance_eval`, `send()`, ERB templates, or similar dynamic execution mechanisms. | Arbitrary code execution within the server process. | -- | 67% of implementations surveyed use sensitive APIs related to code injection [11]. CWE-94. In Ruby servers, particular attention is needed for `send`, `public_send`, `instance_eval`, `class_eval`, and string interpolation into `system`/backtick calls. |
 | T9 | **Denial of Wallet** | LLM retry behavior on errors generates unbounded tool calls, consuming paid API resources (backend API calls, LLM tokens, cloud compute). | Financial damage via runaway API consumption. In one study, tools that induce loops increased token use by 4.3x to 20.3x in a coding agent [30]. | -- | Unique to the LLM-in-the-loop architecture. Traditional APIs have deterministic retry logic with backoff. LLMs retry based on reasoning, which may escalate (trying harder) rather than back off. A single malformed error response can trigger a retry storm. |
 | T10 | **Confused Deputy** | The MCP server's backend credentials are exercised via crafted tool calls that are syntactically valid but semantically unauthorized. The LLM generates the call; the server trusts the LLM; the backend trusts the server. | Unauthorized operations on the backend performed with the server's legitimate credentials. | -- | The MCP server is a textbook confused deputy. It holds credentials the LLM does not have, and it executes operations the LLM requests. If the LLM is manipulated (T1, T2), the server becomes the attacker's proxy to the backend. Also covers a request whose HTTP headers and body differ, so that a gateway checks one operation and the server runs another. |
-| T11 | **Session Hijacking (HTTP transport)** | Predictable or leaked session identifiers in HTTP-based MCP transport (SSE, Streamable HTTP) enable an attacker to take over an active session. MCP 2026-07-28 has no sessions, so this applies to servers that accept an earlier protocol version. | Full impersonation of the legitimate client. Attacker can invoke tools, read responses, and inject messages. | -- | Applies only to HTTP-based transports (SSE, Streamable HTTP), not stdio. In earlier protocol versions, session IDs are typically passed as URL parameters or headers. If generated with insufficient entropy or transmitted without TLS, they are trivially interceptable. Also covers endpoints without authentication and data sent to the wrong client. |
+| T11 | **Session Hijacking (HTTP transport)** | Predictable or leaked session identifiers in HTTP-based MCP transport (SSE, Streamable HTTP) enable an attacker to take over an active session. MCP 2026-07-28 has no sessions, so this applies to servers that accept an earlier protocol version. A stolen state handle, or a changed or borrowed `requestState`, has a similar effect in MCP 2026-07-28. | Full impersonation of the legitimate client. Attacker can invoke tools, read responses, and inject messages. | -- | Applies only to HTTP-based transports (SSE, Streamable HTTP), not stdio. In earlier protocol versions, session IDs are typically passed as URL parameters or headers. If generated with insufficient entropy or transmitted without TLS, they are trivially interceptable. Also covers endpoints without authentication and data sent to the wrong client. |
 | T12 | **Supply Chain** | Compromised MCP SDK, server dependency, or upstream package injects malicious code into the server. | Full compromise of the server process, including access to backend credentials and all tool functionality. | -- | `mcp-remote` had more than 437,000 downloads when CVE-2025-6514 was disclosed [13]. MCP servers depend on SDK libraries that are relatively new and rapidly evolving, increasing supply chain risk. The attack surface includes the MCP SDK itself, transport libraries, and any backend client libraries. |
 
 ### 1.3 Trust Boundaries
@@ -147,7 +147,7 @@ A well-designed MCP server's architecture implicitly addresses several threats f
 
 **Stateless tools (Section 2.2) mitigate session confusion and state corruption.** When every tool is a class method (`def self.call(...)`) with no instance state, there are no in-memory caches of credentials or authorization decisions. Each tool invocation is independent.
 
-**Stdio transport mitigates T11 (Session Hijacking).** A server that communicates with its host over stdin/stdout pipes has no HTTP endpoints, no session IDs, and no DNS rebinding targets. The transport security is provided by OS-level process isolation.
+**Stdio transport mitigates T11 (Session Hijacking).** A server that communicates with its host over stdin/stdout pipes has no HTTP endpoints, no session IDs, and no DNS rebinding targets. The transport security is provided by OS-level process isolation. This does not protect `requestState`, which a client can change on every transport (Section 2.2).
 
 **Tool namespacing (e.g., `acme_` prefix) reduces T4 (Tool Shadowing) risk.** A consistent namespace prefix reduces the probability of accidental name collision with tools from other servers. This is not a complete mitigation (behavioral shadowing via descriptions is still possible) but reduces the most common variant.
 
@@ -230,11 +230,38 @@ Concretely:
 - Tools MUST be implemented as pure functions or class methods with no mutable instance state. The server MUST NOT store tool execution context in instance variables, class variables, or global state between requests.
 - The server MUST NOT cache credentials, user sessions, or authorization decisions in memory across requests. Each tool invocation MUST authenticate to the backend independently or use a connection-scoped credential provided by the transport layer.
 - If state is needed across tool invocations (e.g., pagination cursors, workflow progress), it MUST be delegated to the backend or encoded in opaque tokens that the client passes back on subsequent calls. The server MUST NOT be the system of record for any state.
-- The server MUST treat an opaque token as untrusted input when the client passes it back. If the server encodes state in a token, it MUST protect the integrity of the token (e.g., with an HMAC or authenticated encryption). The server MAY omit this protection only when a changed token can do no more than cause a failed request, or return data that the caller can already request directly (e.g., another page of the same authorized list). It MUST reject a token that fails verification. If the token is a tool argument, the rejection is a tool execution error (Section 5.5). If the token is the `cursor` of an MCP list request (e.g., `tools/list`), the rejection is a `-32602` protocol error. This is a requirement of this specification for every opaque token. MCP 2026-07-28 has a similar rule for its `requestState` field [35], where only the failed-request exception applies.
+- The server MUST treat an opaque token as untrusted input when the client passes it back. If the server encodes state in a token, it MUST protect the integrity of the token (e.g., with an HMAC or authenticated encryption). The server MAY omit this protection only when a changed token can do no more than cause a failed request, or return data that the caller can already request directly (e.g., another page of the same authorized list). It MUST reject a token that fails verification. If the token is a tool argument, the rejection is a tool execution error (Section 5.5). If the token is the `cursor` of an MCP list request (e.g., `tools/list`), the rejection is a `-32602` protocol error. This is a requirement of this specification for every opaque token. MCP 2026-07-28 has a similar rule for its `requestState` field [35], where only the failed-request exception applies. The rules for that field are below.
 
 Stateless design eliminates an entire class of vulnerabilities: session fixation, state confusion, stale authorization, and cache poisoning. It also simplifies horizontal scaling and crash recovery --- a stateless server can be restarted at any time without data loss.
 
-**Reference pattern:**
+**State in `requestState`:**
+
+In MCP 2026-07-28, a server can answer a request with a question. The client then sends the same request again, with the answer in `inputResponses`. The server can put state in `requestState`, and the client returns it with the retry [35]. A client can change this value, keep it, or send it with a different request.
+
+These rules apply if the state affects authorization, resource access, or business logic:
+
+- The server MUST protect the integrity of the value, and MUST reject a value that fails verification. MCP requires this [35].
+- The server MUST bind the value to the user, to a short expiry, and to the original request. It MUST check all three on each retry. MCP recommends this [35], and this specification requires it. RECOMMENDED: an expiry of 5 minutes.
+- For HTTP servers, the user is the authenticated user. If the user comes from an access token, use the issuer and the subject together. For stdio servers, use the identity from Section 9.1.
+- The original request is the method and what it acts on: the name and the arguments for `tools/call` and `prompts/get`, or the `uri` for `resources/read`. The value can contain the request itself or a digest of it.
+- If a retry has no `requestState`, the server MUST NOT use its `inputResponses` to continue the operation. It can start the operation again from the first question.
+- The server MUST check the user's permission again on each retry. A valid `requestState` does not give permission.
+- If the state can be used only once, the server MUST enforce this itself, because a client can send a valid value twice [35]. Put a random ID in the state. When the operation runs, record that ID in the backend or in a store that all instances share. The check and the record MUST be one atomic step. The record MAY hold only the ID, the time that it expires, and the user. This record is an exception to the rule that the server is not the system of record.
+- If an operation has more than one question, each answer can get a new expiry. The server SHOULD also set a limit for the whole operation.
+- The server MUST NOT put a secret in a value that is signed but not encrypted, because the client can read it.
+- The signing or encryption key MUST be random and at least 32 bytes long, and MUST be stored as a credential (Section 7.5). It MUST NOT be used for any other purpose or by any other server. All instances of one server share it.
+- The server MUST answer a rejected value with the error `-32602`, and with the same message for every cause. MCP does not name a code for this case. An exception in a tool can become a different error, so check what the SDK sends.
+- The author MUST NOT assume that the SDK gives this protection. Some SDKs do not add it by default, and some add only a part of it. Do test 20 of Section 12.4.
+
+**State handles:**
+
+A state handle is an identifier that the server creates for state in the backend, such as a cart ID or a workflow ID. The client sends it as a tool argument.
+
+- The server MUST NOT accept a state handle as proof of identity [38].
+- The server, or the backend, MUST bind each state handle to the user who received it. On each use, it MUST reject a handle that belongs to a different user. MCP recommends this [38], and this specification requires it. A handle that the backend shares between users on purpose is not bound to one user. For that handle, check the user's permission on each use.
+- State handles SHOULD come from a cryptographically secure random number generator, and SHOULD expire [38].
+
+**Reference pattern (stateless tool):**
 
 ```ruby
 # All tools are class methods. No instance state. No caching.
@@ -256,6 +283,76 @@ end
 ```
 
 `def self.call(...)` --- a class method, not an instance method. There is no `initialize`, no `@state`, no `@@cache`. Each invocation is independent.
+
+**Reference pattern (`requestState`):**
+
+```ruby
+require "json"
+require "openssl"
+
+module MyMcp
+  # Signs the state that a client holds between two requests. The client can read the
+  # state, so do not put a secret in it.
+  class RequestState
+    Rejected = Class.new(StandardError)
+
+    def initialize(key:, lifetime: 300, clock: Time)
+      raise ArgumentError, "key must have 32 bytes or more" if key.to_s.bytesize < 32
+
+      @key = key
+      @lifetime = lifetime
+      @clock = clock
+    end
+
+    def issue(state, user:, request:)
+      expires_at = @clock.now.to_i + @lifetime
+      content = { state: state, user: known(user), request: request, expires_at: expires_at }
+      payload = [JSON.generate(content)].pack("m0")
+      "#{payload}.#{signature(payload)}"
+    end
+
+    def verify(value, user:, request:)
+      content = signed_content(value)
+      reject unless @clock.now.to_i < content["expires_at"]
+      reject unless content["user"] == known(user)
+      reject unless content["request"] == as_json(request)
+      content["state"]
+    end
+
+    private
+
+    # Checks the signature before it reads the content.
+    def signed_content(value)
+      payload, _, given = value.to_s.b.partition(".")
+      reject unless OpenSSL.secure_compare(given, signature(payload))
+      JSON.parse(payload.unpack1("m0"))
+    end
+
+    def signature(payload)
+      OpenSSL::HMAC.hexdigest("SHA256", @key, payload)
+    end
+
+    # A failed user lookup would otherwise give every caller the same user.
+    def known(user)
+      user.to_s.empty? ? raise(ArgumentError, "user is required") : user
+    end
+
+    # An SDK can give symbol keys. The signed content has string keys.
+    def as_json(value)
+      JSON.parse(JSON.generate(value))
+    end
+
+    # One message for every cause, so that a client does not learn which check failed.
+    def reject
+      raise Rejected, "Invalid or expired requestState"
+    end
+  end
+end
+```
+
+An instance holds only its key, its lifetime, and its clock. It keeps nothing about a request, so one instance can serve all requests. The state comes back as JSON data, so its keys are strings.
+
+Call `issue` when the server asks its question, and `verify` before the server reads `inputResponses`. This sample does not check permission, does not make a value single-use, and does not limit a whole operation. The server must do those things.
 
 ### 2.3 Single Data Path
 
@@ -346,6 +443,10 @@ Least privilege limits the blast radius of every threat in the catalog. If the s
 - [ ] All tools are stateless --- class methods or pure functions with no mutable instance state (2.2)
 - [ ] No credentials, sessions, or authorization decisions are cached in server memory (2.2)
 - [ ] State that the server encodes in opaque tokens is integrity-protected, unless a changed token can only cause a failed request or return data that the caller can already request, and tokens that fail verification are rejected (2.2)
+- [ ] If `requestState` affects authorization, resource access, or business logic, it is bound to the user, a short expiry, and the original request, and the server checks all three on each retry (2.2)
+- [ ] A retry with no `requestState` does not continue an operation, and each retry checks permission again (2.2)
+- [ ] State that can be used only once is recorded in the backend or a shared store when it is used (2.2)
+- [ ] State handles are bound to a user and are not accepted as proof of identity (2.2)
 - [ ] The server uses a single outbound integration mechanism, or multiple mechanisms are independently validated and audited (2.3)
 - [ ] The server does not directly access databases, execute shell commands, or access the filesystem unless that is its documented purpose (2.3)
 - [ ] All five defense-in-depth layers are identified and assigned owners (2.4)
@@ -1825,6 +1926,15 @@ The following checklist SHOULD be executed manually or via automated security te
     - Send a valid MCP 2026-07-28 request for the restricted tool, with its name Base64-encoded in the `Mcp-Name` header.
     - If the gateway permits only some values of a parameter, send a permitted value in its `Mcp-Param-{Name}` header, first with a restricted value in the body, and then with no value in the body. Verify that the gateway does not use the header value.
 19. **Reported client identity (T9, T10, HTTP only):** If the server has per-client rate limits, send requests above that limit with one credential, and change `clientInfo` on each request. In an earlier version, only `initialize` has `clientInfo`, so send a new `initialize` request with a different `clientInfo` before each call. Stay below the per-tool and global limits. Verify that the log shows a `per-client` limit. Then, as a client without permission, call a restricted tool with the `clientInfo` of a permitted client. Verify that the call is denied, and that the log shows the authenticated identity.
+20. **Changed or borrowed `requestState` (T11):** Do this test for each tool, prompt, and resource that uses `requestState` for authorization, resource access, or business logic. First complete the operation with a valid retry, and verify that it succeeds. For each step below, start again with a new valid value, and change only the item in that step. Verify that the operation does not continue. Except where the step says otherwise, verify that the server returns `-32602` with the same message each time.
+    - Change one character in the middle of the value. Then replace the value with state that you write yourself.
+    - For HTTP servers, send the first user's value and request as a second user who has the same permissions.
+    - Send the value with different arguments. Then send it with a different tool, prompt, or resource that also uses `requestState`, if there is one.
+    - Send the value after it expires.
+    - Send the retry with its `inputResponses` but without `requestState`. The server can ask its first question again.
+    - Remove the user's permission after the first question, and then send a valid retry. The server can return its usual error for a denied call.
+    - If the state can be used only once, send the same valid retry twice at the same time. Verify that the operation runs once. The server can return any error for the other retry.
+21. **Borrowed state handle (T11, HTTP only):** Do this test if the server gives state handles to clients. As the first user, get a state handle. As a second user who has the same permissions, send it to each tool that accepts it. Verify that the server returns no data of the first user and changes nothing. If handles expire, repeat the call as the first user after the handle expires, and verify that the server rejects it.
 
 ### 12.5 Conformance Testing
 
@@ -1870,7 +1980,7 @@ end
 - [ ] All tool descriptions are under 500 characters (12.2)
 - [ ] Fuzzing with malformed JSON, oversized payloads, unicode edge cases, and injection payloads has been performed (12.3)
 - [ ] The server handles all fuzz inputs gracefully without crashes or information disclosure (12.3)
-- [ ] All 15 items in the penetration testing checklist have been executed (12.4)
+- [ ] All items in the penetration testing checklist that apply to the server have been executed (12.4)
 - [ ] MCP protocol conformance tests pass (12.5)
 - [ ] The two-tier error model is correctly implemented and tested (12.5)
 - [ ] Tool annotations match actual behavior, verified by tests (12.5)
@@ -2191,7 +2301,7 @@ This profile intentionally deviates from the stateless design principle (Section
 
 **Modifications to baseline requirements:**
 
-- Section 2.2 (Stateless Design): The stateless MUST does not apply to credential storage. Credential state is intentional and required for this profile. However, mutable state MUST be minimized to what is strictly necessary for credential management. Tool logic SHOULD still be stateless (class methods). State is for credential management, not tool implementation.
+- Section 2.2 (Stateless Design): The stateless MUST does not apply to credential storage. Credential state is intentional and required for this profile. However, mutable state MUST be minimized to what is strictly necessary for credential management. Tool logic SHOULD still be stateless (class methods). State is for credential management, not tool implementation. If the server gives the client a state handle, for example for an authorization flow that is not complete, the state handle rules of Section 2.2 apply.
 
 **Additional requirements:**
 

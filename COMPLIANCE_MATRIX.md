@@ -33,6 +33,10 @@ This matrix maps official MCP specification requirements (version 2026-07-28, an
 | Do not rely on earlier requests over the same connection | MCP Spec: Base Protocol | 6.1, 6.2 | Not assessed | Applies to stdio and HTTP servers. |
 | Reject requests whose metadata headers and body differ | MCP Spec: Transport | 6.2 | N/A | Applies only to HTTP servers. |
 | Reject protocol versions that the server does not support | MCP Spec: Versioning | 6.2 | N/A | Applies only to HTTP servers in SPEC.md. The operator must also choose a minimum version, which MCP does not require. |
+| Protect the integrity of `requestState`, and reject a value that fails verification | MCP Spec: Multi Round-Trip Requests | 2.2 | Not assessed | Applies to stdio and HTTP servers that use `requestState` for authorization, resource access, or business logic. |
+| Bind `requestState` to the user, a short expiry, and the original request | MCP Spec: Multi Round-Trip Requests | 2.2 | Not assessed | MCP says SHOULD. This specification says MUST. |
+| Enforce single use of `requestState` on the server, where it is necessary | MCP Spec: Multi Round-Trip Requests | 2.2 | Not assessed | Applies only to state that can be used only once. |
+| Do not accept a state handle as authentication | MCP Spec: Security Best Practices | 2.2 | Not assessed | MCP recommends that a handle is bound to its user. This specification requires it. |
 | Do not use `clientInfo` for security decisions | MCP Spec: Base Protocol | 4.6, 7.3, 9.3 | Not assessed | MCP says SHOULD NOT. This specification says MUST NOT. |
 | Use cryptographically secure session IDs | MCP Spec: Transport | Appendix B.2 | N/A | Applies only to HTTP servers that accept a protocol version earlier than MCP 2026-07-28 and assign session IDs. |
 | Include `Mcp-Session-Id` header in the `initialize` response | MCP Spec: Transport | Appendix B.2 | N/A | Applies only to HTTP servers that accept a protocol version earlier than MCP 2026-07-28 and assign session IDs. |
