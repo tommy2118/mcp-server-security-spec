@@ -62,10 +62,16 @@ This matrix maps official MCP specification requirements (version 2026-07-28, an
 | Dev credentials blocked in production | MCP Spec: Security | 7.2 | Compliant | Startup validation rejects API keys starting with `dev-` in production. |
 | Credentials MUST NOT be logged | MCP Spec: Security | 7.1, 7.5 | Compliant | No credential logging observed. Minimal logging currently. |
 | Credentials MUST NOT be in container images | MCP Spec: Security | 7.1 | Compliant | Credentials injected via environment variables at runtime. |
-| Token audience validation (MUST) | MCP Spec: Auth | 7.6.1 | Not Implemented (stdio) | Required for HTTP transport servers. Tokens must have `aud` claim matching server URI. |
+| Token audience validation (MUST) | MCP Spec: Auth | 7.6.1 | Not Implemented (stdio) | Required for HTTP transport servers. The server must verify that it is the intended recipient, usually by the `aud` claim. |
 | Token passthrough prohibition (MUST NOT) | MCP Spec: Auth | 7.6.3 | Compliant | Thin adapters use own credentials to authenticate to backend. Client tokens are never forwarded. |
 | Resource indicators RFC 8707 | MCP Spec: Auth | 7.6.2 | N/A | Required for HTTP transport with OAuth. Not applicable to stdio transport with API key auth. |
 | Protected Resource Metadata RFC 9728 (MUST) | MCP Spec: Auth | 7.6.7 | N/A | Required for HTTP transport with OAuth. Not applicable to stdio transport with API key auth. |
+| Consent for each client in an authorization proxy (MUST) | MCP Spec: Security | 7.6.4 | N/A | Required if server proxies authorization. This specification also applies it to Client ID Metadata Documents. |
+| Exact `redirect_uri` match and `state` validation in an authorization proxy (MUST) | MCP Spec: Security | 7.6.4 | N/A | Required if server proxies authorization. |
+| Accept a broader scope that includes the necessary one (MUST) | MCP Spec: Auth | 7.6.6 | N/A | Required for HTTP transport with OAuth, if scopes have a hierarchy. |
+| Refresh token rotation for public clients (MUST) | MCP Spec: Auth | 7.6.8 | N/A | Applies if server runs its own authorization server. |
+| Client ID Metadata Documents: validation and SSRF protection | MCP Spec: Auth | 7.6.8 | N/A | Applies if server runs its own authorization server or proxies authorization. MCP makes SSRF protection a SHOULD. |
+| Do not adopt dynamic client registration (deprecated) | MCP Spec: Deprecated Features | 7.6.8 | N/A | Applies if server runs its own authorization server or proxies authorization. |
 
 ---
 

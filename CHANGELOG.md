@@ -8,6 +8,10 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Added
 
+- Added SPEC.md 7.6.8 on client registration: rules for Client ID Metadata Documents, redirect URIs, and untrusted client details. It marks dynamic client registration as deprecated ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration))
+- Added two proxy rules from MCP to SPEC.md 7.6.4: match the `redirect_uri` exactly, and accept a return only from the same browser. Added this specification's own rules to bind each approval to the page that the user saw, and to ask for consent again if the client changes ([source](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices))
+- Added issuer checks to SPEC.md 7.6.2 and 7.6.5, and rules for scope errors, scope hierarchies, and `offline_access` to 7.6.6. A missing scope gets `403`, which MCP makes a SHOULD ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization))
+- Added tests 23 and 24 to SPEC.md 12.4, references [46] to [50], new variants to THREAT_MODEL.md T5 and T10, and the matching checklist and COMPLIANCE_MATRIX.md items
 - Added URL mode elicitation rules to SPEC.md 16.3: verify the person who opens the URL and the browser that comes back from a third party, put no sensitive information in the URL, and do not treat an `accept` answer as permission or as proof of completion. MCP requires that the same user starts and completes the flow, and this specification adds the checks after the URL is opened ([source](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation))
 - Added more elicitation rules to SPEC.md 16.3: bind each question to the client, do not ask for sensitive information in form mode when the client has no URL mode, do not put links in forms, require HTTPS (MCP says SHOULD), do not use URL mode to authorize the user for the MCP server, do not use the OAuth device flow, do not accept an authorization code from a rejected return, and do not use URL mode for credentials if the server cannot identify the person. A server on the user's own computer has an exception
 - Added a known limit to SPEC.md 16.3: a server cannot refuse a code that it does not see. The text recommends pushed authorization requests (RFC 9126) with PKCE ([source](https://www.rfc-editor.org/rfc/rfc9126))
@@ -53,6 +57,8 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Changed
 
+- Corrected the consent-cookie attack in SPEC.md 7.6.4. It mixed the third party's code with the MCP code. It also applies to Client ID Metadata Documents, not only to dynamic client registration
+- Corrected SPEC.md 7.6.1, which accepted only the `aud` claim and disagreed with 7.6.2
 - Marked protocol logging (SPEC.md 9.4) and sampling (16.4) as deprecated. The requirements stay for servers that still use them ([source](https://modelcontextprotocol.io/specification/2026-07-28/deprecated))
 - Corrected the elicitation phishing defenses in SPEC.md 16.3 and THREAT_MODEL.md T16. A random token in the URL does not prevent the attack, because the attacker sends the whole URL
 - Changed the `includeContext` advice in SPEC.md 16.4 to omit it or use `none`, because MCP deprecates the other values. `allServers` is now a MUST NOT

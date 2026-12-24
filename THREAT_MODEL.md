@@ -342,6 +342,8 @@ SSRF occurs when an MCP server makes HTTP requests to URLs controlled by user in
 
 In the MCP context, SSRF has an additional attack vector: **OAuth metadata discovery**. In the MCP authorization flow, the client gets a Protected Resource Metadata document from the MCP server, then gets metadata from the authorization server that the document names. A malicious MCP server controls both the `resource_metadata` URL and the `authorization_servers` values, so it can point the client at internal endpoints. In this case, the client makes the forged request.
 
+A second vector is **client registration**. With Client ID Metadata Documents, the client ID is a URL that anyone can choose, and the authorization server gets the document from it. An attacker can use a URL that leads to an internal address.
+
 ### Attack Scenario
 
 **Cloud metadata exfiltration:**
@@ -394,6 +396,7 @@ In the MCP context, SSRF has an additional attack vector: **OAuth metadata disco
 | Resolve DNS before making requests and re-validate the resolved IP (defeats DNS rebinding) | Section 3.3 |
 | Use an HTTP client that does not follow redirects, or validate redirect targets | Section 3.3 |
 | Restrict outbound requests to HTTPS only | Section 3.3 |
+| Apply the SSRF rules to client metadata documents and to the URLs in them | Section 7.6.8 |
 
 ### Thin Adapter Status
 
@@ -727,11 +730,12 @@ The stdio transport provides some implicit protection (a single LLM client sessi
 
 The confused deputy problem occurs when a program (the "deputy") with elevated privileges is tricked into misusing its authority on behalf of an unauthorized party. In the MCP context, the deputy is the MCP server, which holds a backend API key with broad access. The MCP server performs actions on behalf of the user, but it may not verify that the user is authorized for those specific actions.
 
-Three variants apply to MCP:
+Four variants apply to MCP:
 
 1. **Privilege mismatch.** The MCP server's API key has broader access than the end user should have. For example, the API key can access all organizations' data, but the user should only see their own.
 2. **Parameter manipulation.** The LLM is tricked (via prompt injection or tool poisoning) into passing parameters that access resources the user shouldn't reach. For example, replacing `organization_id: 42` with `organization_id: 1` to access a different organization's data.
 3. **Header mismatch (HTTP transport).** In MCP 2026-07-28, HTTP headers repeat the method and the tool name from the request body. If a gateway authorizes the header value and the server runs the body value, the client can run a tool that the gateway did not allow.
+4. **Authorization proxy (HTTP transport).** The proxy uses one client ID at a third party, which remembers the user's consent. An attacker's client can use the consent that the user gave to a different client.
 
 ### Attack Scenario
 
@@ -789,6 +793,7 @@ A client can also send an earlier-version request with a `2026-07-28` version he
 | In a gateway that reads the body, reject duplicate keys and keys that differ only in letter case from another key or from an expected key | Section 6.2 |
 | If a gateway makes a security decision, do not let clients reach the server without it | Section 6.2 |
 | Do not run operations in a protocol version that the operator does not accept | Section 6.2 |
+| In an authorization proxy, get the user's consent for each client before the flow goes to the third party, whether the client registered itself or uses a metadata document | Section 7.6.4 |
 | Consider user-level authentication flow where the MCP server obtains credentials on behalf of the specific user | Section 2.5 |
 
 ### Thin Adapter Status
