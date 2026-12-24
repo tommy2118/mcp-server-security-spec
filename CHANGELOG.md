@@ -8,6 +8,11 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Added
 
+- Added rules for `requestState` to SPEC.md 2.2: bind it to the user, a short expiry, and the original request, do not continue without it, and check permission on each retry. MCP recommends the binding, and this specification requires it ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr))
+- Added a Ruby sample that signs and verifies `requestState` to SPEC.md 2.2, with RSpec examples that run it from the document's own text
+- Added a rule to SPEC.md 2.2 that the server enforces single use, and an exception that lets it record that use
+- Added rules for state handles to SPEC.md 2.2 and 15.3. MCP recommends that a handle is bound to its user, and this specification requires it ([source](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices))
+- Added tests 20 and 21 to SPEC.md 12.4, state handles and `requestState` to THREAT_MODEL.md T11, and the matching checklist and COMPLIANCE_MATRIX.md items
 - Added request validation to SPEC.md 6.2: the server rejects an MCP 2026-07-28 request when a required header is missing, repeated, or different from the body. A gateway that authorizes from the headers must deny by default, must also read the version from the body, and must reject duplicate keys ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http))
 - Added a minimum protocol version to SPEC.md 6.2. The operator chooses the accepted versions, and the check reads both the header and the body. Appendix B.1 has the matching rules for `initialize` and existing sessions. MCP does not require a minimum version ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning))
 - Added rules that `clientInfo` is not an identity for rate limits, permissions, or audit entries, in SPEC.md 4.6, 7.3, and 9.3. MCP says SHOULD NOT, and this specification says MUST NOT ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic))
@@ -43,6 +48,7 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Changed
 
+- Corrected the SPEC.md Section 12 checklist, which gave an old number of penetration tests
 - Changed the log and audit examples in SPEC.md 9.3 and 9.5. The `client_id` value was a client name that the client reports itself. For stdio servers, SPEC.md 9.1 now uses a configured identity or the operating system user, not the host application name
 - Changed the protocol baseline from MCP 2025-11-25 to MCP 2026-07-28, which has no protocol sessions. SPEC.md 6.2 no longer requires session IDs, and 12.4, 15.2, THREAT_MODEL.md T11, CHECKLIST.md, and COMPLIANCE_MATRIX.md match it ([source](https://modelcontextprotocol.io/specification/2026-07-28/changelog))
 - Replaced the test that used a session from different IP addresses with a test that uses it as a different user, because Appendix B binds a session to its user. Added a test for ended sessions

@@ -15,6 +15,14 @@ RSpec.describe "A sample copied into a new Ruby file" do
     expect(output_of(source, 'MyMcp::UrlValidation.safe_url?("https://127.0.0.1/")')).to eq("false\n")
   end
 
+  it "runs RequestState from SPEC.md 2.2" do
+    source = ReferencePattern.source_defining(:issue)
+    call = 'MyMcp::RequestState.new(key: "k" * 32).then { |states| ' \
+           'states.verify(states.issue(1, user: "pat", request: {}), user: "pat", request: {}) }'
+
+    expect(output_of(source, call)).to eq("1\n")
+  end
+
   it "runs execute_command from SPEC.md 15.4" do
     source = ReferencePattern.source_defining(:validate_path!, :execute_command)
 

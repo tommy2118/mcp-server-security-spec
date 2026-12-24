@@ -807,8 +807,8 @@ This threat is mitigated to the extent that the backend API enforces row-level s
 
 | Attribute | Value |
 |---|---|
-| **STRIDE** | Spoofing |
-| **CWE** | CWE-384 (Session Fixation), CWE-330 (Use of Insufficiently Random Values), CWE-598 (Use of GET Request Method with Sensitive Query Strings), CWE-306 (Missing Authentication for Critical Function), CWE-362 (Race Condition) |
+| **STRIDE** | Spoofing, Tampering |
+| **CWE** | CWE-384 (Session Fixation), CWE-330 (Use of Insufficiently Random Values), CWE-598 (Use of GET Request Method with Sensitive Query Strings), CWE-306 (Missing Authentication for Critical Function), CWE-362 (Race Condition), CWE-639 (Authorization Bypass Through User-Controlled Key), CWE-345 (Insufficient Verification of Data Authenticity) |
 | **OWASP MCP** | MCP07: Insufficient Authentication & Authorization / MCP10: Context Injection & Over-Sharing |
 
 ### Description
@@ -820,6 +820,13 @@ MCP 2026-07-28 has no protocol sessions. In earlier protocol versions, the HTTP 
 3. **Missing session binding.** Sessions not bound to a specific client IP, TLS session, or other client fingerprint.
 
 This section also covers two related failures of the HTTP transport. In the first, an endpoint does not require authentication, so an attacker needs no session. In the second, the server sends one client's data to another client.
+
+MCP 2026-07-28 replaces session state with values that the client holds. These values have similar risks, and the `requestState` risks also apply to stdio servers:
+
+1. **Stolen or guessed state handles.** A state handle is an identifier for state in the backend, such as a cart ID. If the server does not check who sends it, an attacker can use another user's state. [38]
+2. **Changed `requestState`.** If the value has no integrity protection (a signature or authenticated encryption), a client can change it, for example from "not approved" to "approved". [35]
+3. **Borrowed `requestState`.** A valid value can be used by a different user, with a different request, after a long time, or more than once.
+4. **Missing `requestState`.** A client can send only the answers and leave the state out. A server that reads the answers first can then skip the check.
 
 ### Attack Scenario
 
@@ -855,13 +862,18 @@ This section also covers two related failures of the HTTP transport. In the firs
 | Keep the routing data of each request separate, and of each session if the server uses sessions | Section 6.2, Appendix B.1 |
 | Require authentication for every HTTP endpoint and method that receives MCP messages, sends MCP messages, or ends a session | Section 7.1, Appendix B.1 |
 | Deny all requests when an IP allowlist is empty or missing | Section 7.1 |
+| Bind `requestState` to the user, a short expiry, and the original request, and verify it before reading the client's answers | Section 2.2 |
+| Check permission again on each retry, and reject a second use of state that can be used only once | Section 2.2 |
+| Bind each state handle to its user, or check permission on each use if it is shared on purpose. Do not accept it as proof of identity | Section 2.2 |
 | For stdio transport: session management is not applicable (single client per process) | Section 6.1 |
 
 ### Thin Adapter Status
 
 **NOT APPLICABLE.** Thin adapter servers using stdio transport have no HTTP endpoints, no session IDs, and no network-accessible attack surface. The MCP server process communicates exclusively through stdin/stdout with a single LLM client process.
 
-This threat becomes relevant when deploying an MCP server over HTTP. Session hijacking itself applies only if the server accepts a protocol version earlier than MCP 2026-07-28.
+The exception is `requestState`. A thin adapter that uses it for authorization, resource access, or business logic must protect it on every transport.
+
+The other parts of this threat become relevant when deploying an MCP server over HTTP. Session hijacking itself applies only if the server accepts a protocol version earlier than MCP 2026-07-28.
 
 ---
 
@@ -1188,7 +1200,7 @@ The following table ranks threats by their relevance to thin adapter MCP servers
 | **N/A** | Path Traversal (#6) | NONE -- no file path parameters | NOT APPLICABLE | None |
 | **N/A** | Command Injection (#7) | NONE -- no shell execution | NOT APPLICABLE | None |
 | **N/A** | Code Injection (#8) | NONE -- no eval/instance_eval | NOT APPLICABLE | None |
-| **N/A** | Session Hijacking (#11) | NONE -- stdio transport only | NOT APPLICABLE | Re-evaluate if HTTP transport is adopted |
+| **N/A** | Session Hijacking (#11) | NONE -- stdio transport only | NOT APPLICABLE | Re-evaluate if HTTP transport is adopted, or if a tool uses `requestState` |
 | **LOW** | Resource and Prompt Poisoning (#13) | LOW -- thin adapters typically don't expose resources | NOT APPLICABLE | Address if server exposes resources with user-generated content |
 | **LOW** | Consent Racing (#14) | LOW -- stdio transport, definitions in code | MITIGATED | Address if HTTP transport or dynamic tool definitions are adopted |
 | **N/A** | OAuth Scope Escalation (#15) | NONE -- stdio transport, API key auth | NOT APPLICABLE | Address if HTTP transport with OAuth is adopted |
