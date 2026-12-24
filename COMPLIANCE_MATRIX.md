@@ -60,7 +60,7 @@ This matrix maps official MCP specification requirements (version 2026-07-28, an
 | Bearer tokens in `Authorization` header (HTTP) | MCP Spec: Auth | 7.1 | N/A | Stdio-only servers do not expose HTTP endpoints. |
 | Tokens MUST NOT appear in URL query strings | MCP Spec: Auth | 7.1 | N/A | Stdio-only servers do not expose HTTP endpoints. |
 | No token passthrough (server uses own credentials) | MCP Spec: Security | 7.4 | Compliant | Server authenticates to backend with its own API key. No client tokens forwarded. |
-| Credentials from environment, not source code | MCP Spec: Security | 7.1, 7.5 | Compliant | `ENV.fetch("API_KEY")` pattern used throughout. |
+| Credentials from environment, not source code | MCP Spec: Security | 7.1, 7.5 | Compliant | `ENV.fetch("API_KEY")` pattern, or a secrets manager. |
 | Credentials validated at startup | MCP Spec: Security | 7.2 | Compliant | Startup validation raises on missing or invalid credentials. |
 | Dev credentials blocked in production | MCP Spec: Security | 7.2 | Compliant | Startup validation rejects API keys starting with `dev-` in production. |
 | Credentials MUST NOT be logged | MCP Spec: Security | 7.1, 7.5 | Compliant | No credential logging observed. Minimal logging currently. |

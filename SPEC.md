@@ -248,7 +248,7 @@ Tools MUST be implemented as stateless operations.
 Concretely:
 
 - Tools MUST be implemented as pure functions or class methods with no mutable instance state. The server MUST NOT store tool execution context in instance variables, class variables, or global state between requests.
-- The server MUST NOT cache credentials, user sessions, or authorization decisions in memory across requests. Each tool invocation MUST authenticate to the backend independently or use a connection-scoped credential provided by the transport layer.
+- The server MUST NOT cache credentials, user sessions, or authorization decisions in memory across requests. Each tool invocation MUST authenticate to the backend independently or use a connection-scoped credential provided by the transport layer. One exception applies to the server's own backend key: the server MAY hold it for a documented short interval, so that it does not ask a secrets manager on each request (Section 14.2).
 - If state is needed across tool invocations (e.g., pagination cursors, workflow progress), it MUST be delegated to the backend or encoded in opaque tokens that the client passes back on subsequent calls. The server MUST NOT be the system of record for any state.
 - The server MUST treat an opaque token as untrusted input when the client passes it back. If the server encodes state in a token, it MUST protect the integrity of the token (e.g., with an HMAC or authenticated encryption). The server MAY omit this protection only when a changed token can do no more than cause a failed request, or return data that the caller can already request directly (e.g., another page of the same authorized list). It MUST reject a token that fails verification. If the token is a tool argument, the rejection is a tool execution error (Section 5.5). If the token is the `cursor` of an MCP list request (e.g., `tools/list`), the rejection is a `-32602` protocol error. This is a requirement of this specification for every opaque token. MCP 2026-07-28 has a similar rule for its `requestState` field [35], where only the failed-request exception applies. The rules for that field are below.
 
@@ -383,7 +383,7 @@ Call `issue` when the server asks its question, and `verify` before the server r
 
 The server SHOULD use exactly one outbound integration mechanism to communicate with its backend. One GraphQL client. One REST client. One database connection pool. Not a mix.
 
-The server MUST NOT directly access databases, execute shell commands, or access the filesystem unless that is the explicit, documented, and reviewed purpose of the server. A server whose purpose is "bridge the LLM to a GraphQL API" MUST NOT also shell out to `curl` or read files from disk.
+The server MUST NOT directly access databases, execute shell commands, or access the filesystem unless that is the explicit, documented, and reviewed purpose of the server. A server whose purpose is "bridge the LLM to a GraphQL API" MUST NOT also shell out to `curl` or read files from disk. A key file that a secrets manager mounts is the one exception (Section 7.5). The operator sets its path, and no tool input can change it.
 
 If the server must integrate with multiple backends (e.g., a GraphQL API and a search index), each integration path MUST be:
 
@@ -467,7 +467,7 @@ Least privilege limits the blast radius of every threat in the catalog. If the s
 - [ ] The server implements the thin adapter pattern: no business logic and no domain validation, except a documented exception (3.2), or the server has no backend (2.1)
 - [ ] Each check in the Section 2.1 table has the owner that the table names, except a documented exception (3.2) or the transition to per-user authorization (7.4), or the server has no backend and owns them all (2.1)
 - [ ] All tools are stateless --- class methods or pure functions with no mutable instance state (2.2)
-- [ ] No credentials, sessions, or authorization decisions are cached in server memory (2.2)
+- [ ] No credentials, sessions, or authorization decisions are cached in server memory, except the server's own backend key for a documented short interval (2.2)
 - [ ] State that the server encodes in opaque tokens is integrity-protected, unless a changed token can only cause a failed request or return data that the caller can already request, and tokens that fail verification are rejected (2.2)
 - [ ] If `requestState` affects authorization, resource access, or business logic, it is integrity-protected and bound to the user, a short expiry, and the original request, and the server checks all three on each retry (2.2)
 - [ ] A retry with no `requestState` does not continue an operation, and each retry checks permission again (2.2)
@@ -562,13 +562,7 @@ Tools that accept URL parameters are SSRF vectors (T5) by default. URL validatio
 A well-designed server implements URL validation as a shared concern (e.g., a `UrlValidation` module) with a `validate_url!` method. The following requirements formalize that pattern:
 
 - The server MUST validate the URL scheme. Only `https://` MUST be accepted by default. `http://` MAY be accepted for configured backend endpoints only.
-- The server MUST resolve the URL's hostname and validate that the resolved IP address is not in a private range:
-  - `10.0.0.0/8`
-  - `172.16.0.0/12`
-  - `192.168.0.0/16`
-  - `127.0.0.0/8`
-  - `::1/128`
-  - `fc00::/7`
+- The server MUST resolve the URL's hostname and validate that no resolved IP address is in a blocked range. Section 8.1 has the ranges.
 - The server MUST block cloud metadata endpoints:
   - `169.254.169.254` (AWS, Azure)
   - `metadata.google.internal` (GCP)
@@ -1037,7 +1031,7 @@ Transport-level authentication establishes the identity of the MCP client connec
 
 For stdio transport, the host process launches the server as a subprocess. The client's identity is implicit: it is the host process. OS-level process isolation provides authentication --- only the parent process can write to the server's stdin.
 
-- Credentials for the server's backend connections MUST be passed via environment variables.
+- Credentials for the server's backend connections MUST come from environment variables or a secrets manager, which includes a file that the secrets manager mounts (Section 7.5).
 - Credentials MUST NOT be hardcoded in source code.
 - Credentials MUST NOT appear in configuration files committed to version control.
 - Credentials MUST NOT be baked into Docker images or container layers.
@@ -1077,9 +1071,9 @@ A typical pattern is authenticating to the backend API via an `X-Api-Key` header
 
 **Requirements:**
 
-- Backend API keys MUST be stored in environment variables, never in source code, configuration files committed to version control, or container images.
+- Backend API keys MUST come from environment variables or a secrets manager (Section 7.5), never from source code, configuration files committed to version control, or container images.
 - Backend credentials SHOULD be scoped to the minimum permissions required for the server's tools (per Section 2.5). If the server only needs read access, the API key MUST NOT grant write access.
-- Backend credentials MUST be rotatable without redeploying the server. This means either: (a) the server reads the credential from an environment variable on each request (or on a short refresh interval), or (b) the server integrates with a secrets manager that supports rotation.
+- An operator MUST be able to replace a backend credential without a code change or an image rebuild. Section 14.2 has the full rule. The server MUST NOT put the credential in a connection that it keeps, because the old value then stays in use.
 - The server SHOULD use short-lived tokens when the backend supports them (e.g., OAuth client credentials flow with 1-hour token lifetime) rather than long-lived API keys.
 - The server MUST validate that required credentials are present at startup and MUST fail fast with a clear error if any are missing. A server that starts without credentials and fails on the first tool call is harder to diagnose and may expose error details to the LLM.
 - The server SHOULD validate that credentials are not obviously invalid at startup (e.g., placeholder values, development keys in production). A `validate_configuration!` method that blocks development API keys from running in production is a pattern that SHOULD be adopted by all MCP servers.
@@ -1110,13 +1104,23 @@ end
 **Reference pattern --- backend connection:**
 
 ```ruby
+require "faraday"
+
 module MyMcp
   class GraphqlClient
+    def self.execute(query, variables: {})
+      response = connection.post do |request|
+        # Set for each request: a key in the kept connection would outlive a rotation
+        request.headers["X-Api-Key"] = MyMcp.configuration.api_key
+        request.body = { query:, variables: }
+      end
+      response.body
+    end
+
     def self.connection
       @connection ||= Faraday.new(url: MyMcp.configuration.backend_url) do |f|
         f.request :json
         f.response :json
-        f.headers["X-Api-Key"] = MyMcp.configuration.api_key
         f.options.timeout = 30
         f.options.open_timeout = 10
       end
@@ -1125,7 +1129,7 @@ module MyMcp
 end
 ```
 
-One client. One credential injection point. One place to audit.
+One client. One credential injection point. One place to audit. The kept connection holds no key, so each request uses the value that `configuration` returns at that time.
 
 ### 7.3 Tool-Level Authorization
 
@@ -1179,8 +1183,8 @@ The following table consolidates credential management requirements from this se
 |-------------|-------|-------|
 | No credentials in source code | MUST | Includes API keys, passwords, tokens, and secrets of any kind. `.env.example` files with placeholder values are acceptable; `.env` files with real values MUST be in `.gitignore`. |
 | No credentials in logs | MUST | At any log level. Includes partial credentials, credential lengths, and credential hashes (which can be brute-forced for short secrets). |
-| Credentials stored in environment variables | MUST | Or a secrets manager that injects into the environment. The server MUST NOT read credentials from files on disk at runtime unless the file is a secrets-manager-managed mount (e.g., Kubernetes secrets volume). |
-| Rotation without redeployment | SHOULD | The server reads from the environment on each request, or integrates with a secrets manager. A process restart (without rebuild/redeploy) is acceptable. |
+| Credentials stored in environment variables or a secrets manager | MUST | A secrets manager can inject the value into the environment, answer a request for it, or mount a file. The server MUST NOT read credentials from files on disk at runtime unless the file is a secrets-manager-managed mount (e.g., Kubernetes secrets volume). |
+| Rotation without a code change or an image rebuild | MUST | A rolling restart is acceptable. Section 14.2 has the full rule. |
 | Different credentials per environment | MUST | Development, staging, and production MUST use separate credentials. A development credential MUST NOT work in production. |
 | HTTPS for all backend calls in production | MUST | TLS is not optional. The server MUST fail to start if a non-HTTPS backend URL is configured in production. |
 | Credential presence validated at startup | MUST | The server MUST NOT start if required credentials are missing. Fail fast, fail loud. |
@@ -1335,7 +1339,7 @@ If a server accepts dynamic registration, it MUST limit the rate of registration
 - [ ] IP allowlist (if supported): an empty or missing list denies all requests, and only an explicit setting turns the feature off (7.1)
 - [ ] Backend API keys are stored in environment variables or a secrets manager (7.2)
 - [ ] Backend credentials are scoped to minimum required permissions (7.2)
-- [ ] Backend credentials are rotatable without server redeployment (7.2)
+- [ ] Backend credentials can be replaced without a code change or an image rebuild, and no kept connection holds one (7.2)
 - [ ] The server validates credential presence at startup and fails fast if missing (7.2)
 - [ ] Development credentials are blocked in production (7.2)
 - [ ] Tools are classified by risk level (read, create, update, delete, transition) (7.3)
@@ -1387,18 +1391,14 @@ In MCP servers, SSRF risk arises when tool parameters contain URLs or hostnames 
 
 **Requirements:**
 
-- The server MUST resolve the hostname to an IP address and validate the IP address *before* making the outbound HTTP request. The following IP ranges MUST be blocked for outbound requests initiated by tool parameters:
-  - `127.0.0.0/8` (IPv4 loopback)
-  - `10.0.0.0/8` (RFC 1918 private)
-  - `172.16.0.0/12` (RFC 1918 private)
-  - `192.168.0.0/16` (RFC 1918 private)
-  - `169.254.0.0/16` (link-local, includes cloud metadata at `169.254.169.254`)
-  - `::1/128` (IPv6 loopback)
-  - `::/128` (IPv6 unspecified address, which can reach loopback)
-  - `fc00::/7` (IPv6 unique local)
-  - `fe80::/10` (IPv6 link-local)
-  - `0.0.0.0/8` (this network)
-  - `100.100.100.200/32` (Alibaba Cloud metadata, see Section 3.4)
+- The server MUST resolve the hostname to an IP address and validate the IP address *before* making the outbound HTTP request. The server MUST first change an IPv4-mapped IPv6 address (`::ffff:0:0/96`) to its IPv4 address. It MUST then block these ranges for outbound requests initiated by tool parameters:
+  - IPv4 ranges that are not public [55]: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.88.99.0/24`, `192.168.0.0/16`, `198.18.0.0/15`, `198.51.100.0/24`, `203.0.113.0/24`, and `240.0.0.0/4`. They include the metadata addresses `169.254.169.254` and `100.100.100.200` (Alibaba Cloud).
+  - IPv4 multicast: `224.0.0.0/4`
+  - `168.63.129.16/32`, a public address that reaches Azure platform services from inside a virtual machine [57]
+  - All IPv6 addresses outside `2000::/3`. They include loopback, link-local, unique local, and multicast addresses, and the NAT64 ranges, whose addresses contain an IPv4 address.
+  - IPv6 ranges inside `2000::/3` that are not public or that can contain an IPv4 address [56]: `2001::/23`, `2001:db8::/32`, `2002::/16`, and `3fff::/20`
+
+  A resolver that uses DNS64 also gives a `64:ff9b::/96` address for a public host that has only IPv4. These rules block that host. On such a network, the server MAY check the IPv4 address inside a `64:ff9b::/96` address against the IPv4 ranges instead.
 
 - The server MUST re-validate the resolved IP address after following HTTP redirects. An attacker can host an allowed URL that redirects to an internal IP address (DNS rebinding). The server MUST resolve and validate the IP at each redirect hop.
 - The server SHOULD use a dedicated HTTP client with a connection hook that performs IP validation before the TCP connection is established. This prevents time-of-check-to-time-of-use (TOCTOU) race conditions between DNS resolution and connection.
@@ -1415,17 +1415,30 @@ require "uri"
 module MyMcp
   module UrlValidation
     BLOCKED_RANGES = [
-      IPAddr.new("127.0.0.0/8"),
-      IPAddr.new("10.0.0.0/8"),
-      IPAddr.new("172.16.0.0/12"),
-      IPAddr.new("192.168.0.0/16"),
-      IPAddr.new("169.254.0.0/16"),
-      IPAddr.new("::1/128"),
-      IPAddr.new("::/128"),
-      IPAddr.new("fc00::/7"),
-      IPAddr.new("fe80::/10"),
       IPAddr.new("0.0.0.0/8"),
-      IPAddr.new("100.100.100.200/32")
+      IPAddr.new("10.0.0.0/8"),
+      IPAddr.new("100.64.0.0/10"),
+      IPAddr.new("127.0.0.0/8"),
+      IPAddr.new("168.63.129.16/32"),
+      IPAddr.new("169.254.0.0/16"),
+      IPAddr.new("172.16.0.0/12"),
+      IPAddr.new("192.0.0.0/24"),
+      IPAddr.new("192.0.2.0/24"),
+      IPAddr.new("192.88.99.0/24"),
+      IPAddr.new("192.168.0.0/16"),
+      IPAddr.new("198.18.0.0/15"),
+      IPAddr.new("198.51.100.0/24"),
+      IPAddr.new("203.0.113.0/24"),
+      IPAddr.new("224.0.0.0/4"),
+      IPAddr.new("240.0.0.0/4"),
+      # Everything outside 2000::/3, the only public IPv6 range
+      IPAddr.new("::/3"),
+      IPAddr.new("4000::/2"),
+      IPAddr.new("8000::/1"),
+      IPAddr.new("2001::/23"),
+      IPAddr.new("2001:db8::/32"),
+      IPAddr.new("2002::/16"),
+      IPAddr.new("3fff::/20")
     ].freeze
 
     def self.safe_url?(url)
@@ -1448,7 +1461,7 @@ module MyMcp
 end
 ```
 
-This module accepts only `https`, resolves the hostname, and checks every resolved IP against the blocklist. It returns `false` for any blocked address and for any host that does not resolve. It does not cover configured backend endpoints that use `http` (Section 3.4). Tools that accept URLs MUST call this validation before making outbound requests.
+This module accepts only `https`, resolves the hostname, and checks every resolved IP against the blocklist. It returns `false` for any blocked address and for any host that does not resolve. It does not use the DNS64 exception. It does not cover configured backend endpoints that use `http` (Section 3.4). Tools that accept URLs MUST call this validation before making outbound requests.
 
 ### 8.2 Outbound Request Restrictions
 
@@ -1701,7 +1714,7 @@ This section defines how MCP servers MUST be configured, how configuration is va
 
 ### 10.1 Environment Variable Handling
 
-- All server configuration MUST come from environment variables or a secrets manager that injects values into the environment. Configuration MUST NOT be read from files committed to version control, hard-coded in source code, or baked into container images.
+- All server configuration MUST come from environment variables or a secrets manager. The server MUST NOT read a credential from a file unless the secrets manager mounts that file (Section 7.5). Configuration MUST NOT be read from files committed to version control, hard-coded in source code, or baked into container images.
 - The server MUST validate all required configuration values at startup and MUST fail fast (refuse to start) if any are missing. A server that starts without required configuration and fails on the first tool call creates a worse failure mode: the failure is delayed, the error message may reach the LLM context, and the server is in an indeterminate state.
 - The server MUST NOT log environment variable values. The server MAY log environment variable *names* that are present or missing (e.g., `"BACKEND_API_KEY is configured"`, `"BACKEND_API_KEY is missing"`) but MUST NOT log their values, even partially.
 - Environment variable names SHOULD follow a consistent naming convention with a server-specific prefix (e.g., `ACME_MCP_` or `MYMCP_`) to distinguish server configuration from other environment variables.
@@ -2256,7 +2269,7 @@ This section defines the operational procedures that teams operating MCP servers
 
 - The team MUST have a documented incident response procedure for MCP server security events. This procedure MUST be written down, accessible to all team members, and reviewed at least annually.
 - The incident response procedure MUST include, at minimum:
-  - **Credential rotation:** Steps to immediately rotate all backend credentials (API keys, tokens, service account passwords) and MCP server credentials. The rotation procedure MUST be executable without a full redeployment (per Section 7.2).
+  - **Credential rotation:** Steps to immediately rotate all backend credentials (API keys, tokens, service account passwords) and MCP server credentials. The rotation procedure MUST NOT need a code change or an image rebuild (Section 14.2).
   - **Log preservation:** Steps to capture and preserve all application logs, audit logs, and system logs before any remediation action that might alter the log state. Logs MUST be copied to immutable storage before the investigation proceeds.
   - **Impact assessment:** A checklist for determining what was accessed, what was modified, and what was exfiltrated. For MCP servers, this assessment MUST cover: which tools were invoked, which backend operations were executed, which data was returned to the LLM context, and whether that data may have been exfiltrated via the LLM's output to the user.
 - The procedure MUST consider dual-origin incidents. An MCP server compromise can originate from two directions:
@@ -2281,10 +2294,14 @@ This section defines the operational procedures that teams operating MCP servers
 
 Credential rotation is a matter of when, not if. Keys leak. Employees leave. Dependencies are compromised. The ability to rotate credentials quickly, without downtime, and without scrambling to figure out the procedure, is a core operational requirement.
 
-- All backend credentials MUST be rotatable without server downtime. This means the server MUST support reading credentials from the environment on each request, or the deployment infrastructure MUST support hot-reloading credentials (e.g., Kubernetes secrets with a sidecar that injects updated values). A rotation that requires redeploying the server is acceptable; a rotation that requires rebuilding the server image is not.
+- An operator MUST be able to replace a backend credential without a code change or an image rebuild.
+- For a shared HTTP server, the replacement MUST NOT cause downtime. A rolling restart is acceptable. The old and new credentials SHOULD both be valid until each instance uses the new one. If the backend permits only one valid credential, the operator MUST document the expected failures.
+- A change that is made outside a process does not change the environment variables of that running process. To use a new credential without a restart, the server reads it from a secrets manager or from a file that the secrets manager mounts (Section 7.5). It reads the value for each request, or at a documented short interval.
+- A stdio server uses the new credential when its client starts it again.
+- The server MUST apply the startup checks in Sections 7.2 and 10.2 to each credential that it reads later. If a value fails a check, the server MUST NOT send it. The server refuses the request, or continues to use the last valid value until the interval ends.
 - The rotation procedure MUST be documented and tested. "Documented" means written steps that anyone on the team can follow. "Tested" means the procedure has been executed at least once in a non-production environment to verify it works. An untested rotation procedure is not a procedure --- it is a hope.
 - RECOMMENDED: Rotate long-lived credentials every 90 days as a preventive measure, not only in response to incidents. Regular rotation limits the window of exposure for any credential that may have been compromised without detection.
-- Emergency credential rotation MUST be possible within minutes, not hours. The procedure MUST be simple enough to execute under pressure by any team member, not just the person who set up the original credentials. This implies: credentials are stored in a secrets manager or environment variable system that supports rapid updates, and the server picks up new credentials without a full restart cycle.
+- Emergency credential rotation MUST be possible within minutes, not hours. The procedure MUST be simple enough to execute under pressure by any team member, not just the person who set up the original credentials. For an HTTP server, the time limit covers the new credential and the revocation of the old one. For a stdio server, the operator cannot restart each client, so the time limit covers the revocation. Calls then fail until the client starts the server again with the new credential.
 
 **Rotation procedure template:**
 
@@ -2294,18 +2311,20 @@ Credential rotation is a matter of when, not if. Keys leak. Employees leave. Dep
 ### Regular Rotation (every 90 days)
 1. Generate new credential in the backend system
 2. Add new credential to secrets manager alongside old credential
-3. Update MCP server's environment to use new credential
-4. Verify server operates correctly with new credential
-5. Remove old credential from secrets manager
-6. Revoke old credential in the backend system
+3. Update MCP server's environment or secrets manager to use new credential
+4. Restart each instance in turn, or confirm that each instance has read new credential
+5. Verify server operates correctly with new credential
+6. Remove old credential from secrets manager
+7. Revoke old credential in the backend system
 
 ### Emergency Rotation
 1. Generate new credential in the backend system
-2. Update MCP server's environment to use new credential immediately
-3. Verify server operates correctly with new credential
+2. Update MCP server's environment or secrets manager to use new credential immediately
+3. Restart each instance, or confirm that each instance has read new credential
 4. Revoke old credential in the backend system immediately
-5. Preserve logs from the incident window
-6. Begin incident response procedure (Section 14.1)
+5. Verify server operates correctly with new credential
+6. Preserve logs from the incident window
+7. Begin incident response procedure (Section 14.1)
 ```
 
 ### 14.3 Monitoring and Alerting
@@ -2358,10 +2377,11 @@ Updating an MCP server is not the same as updating a traditional web service. To
 - [ ] A documented incident response procedure exists and is accessible to all team members (14.1)
 - [ ] The incident response procedure includes credential rotation, log preservation, and impact assessment (14.1)
 - [ ] Both client-side and backend-side compromise vectors are addressed in the incident response procedure (14.1)
-- [ ] All backend credentials are rotatable without server downtime (14.2)
+- [ ] All backend credentials can be replaced without a code change or an image rebuild, and without downtime for a shared HTTP server (14.2)
+- [ ] A credential that the server reads after startup passes the startup checks before use (14.2)
 - [ ] The rotation procedure is documented and has been tested in a non-production environment (14.2)
 - [ ] Long-lived credentials are rotated every 90 days (14.2)
-- [ ] Emergency credential rotation can be completed within minutes (14.2)
+- [ ] Emergency credential rotation, or the revocation for a stdio server, can be completed within minutes (14.2)
 - [ ] All alerts from the 14.3 table are implemented and route to a monitored channel (14.3)
 - [ ] Alert thresholds are tuned based on observed baseline traffic (14.3)
 - [ ] Alert configuration is reviewed periodically (recommended: monthly) (14.3)
@@ -2383,7 +2403,7 @@ This section defines four server profiles, each inheriting the baseline requirem
 
 ### 15.1 Thin Adapter (Baseline Profile)
 
-The thin adapter is the spec's primary target and the lowest-risk profile. It is a stateless, single-data-path server that translates tool calls to backend API queries and returns formatted results. It contains no business logic, no filesystem access, no shell execution, and no credential storage beyond its own backend API key.
+The thin adapter is the spec's primary target and the lowest-risk profile. It is a stateless, single-data-path server that translates tool calls to backend API queries and returns formatted results. It contains no business logic, no filesystem access, no shell execution, and no credential storage beyond its own backend API key. A key file that a secrets manager mounts is not filesystem access in this sense (Section 7.5).
 
 **Requirements:**
 
@@ -2879,6 +2899,12 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [53] MCP Subscriptions, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions
 
 [54] MCP Tools, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/server/tools
+
+[55] IANA IPv4 Special-Purpose Address Registry. https://www.iana.org/assignments/iana-ipv4-special-registry/
+
+[56] IANA IPv6 Special-Purpose Address Registry. https://www.iana.org/assignments/iana-ipv6-special-registry/
+
+[57] Microsoft Learn. What is IP address 168.63.129.16? https://learn.microsoft.com/en-us/azure/virtual-network/what-is-ip-address-168-63-129-16
 
 ## Informative: Security Research
 
