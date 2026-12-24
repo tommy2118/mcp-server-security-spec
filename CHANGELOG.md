@@ -6,8 +6,16 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+This version moves the baseline from MCP 2025-11-25 to MCP 2026-07-28.
+
 ### Added
 
+- Added subscription rules to SPEC.md 16.1 for `subscriptions/listen`: check permission before each notification, end the stream when the credential expires, and limit the number of subscriptions. MCP gives no authorization rules for subscriptions, so most of these are this specification's own ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions))
+- Added cache hint rules to SPEC.md 16.1. A result that depends on the caller must be `private`, and `cacheScope` is not an access control. The rule that a public result is safe to show to anyone is stricter than MCP ([source](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching))
+- Added schema rules to SPEC.md 3.1: JSON Schema 2020-12 is the default, the server does not open network references, and validation has limits. MCP makes the limits a SHOULD ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/index#json-schema-usage))
+- Added tests 25 to 27 to SPEC.md 12.4, a rule for `resources/subscribe` to Appendix B, a shared cache failure to THREAT_MODEL.md T11, references [51] to [53], and the matching checklist and COMPLIANCE_MATRIX.md lines
 - Added SPEC.md 7.6.8 on client registration: rules for Client ID Metadata Documents, redirect URIs, and untrusted client details. It marks dynamic client registration as deprecated ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration))
 - Added two proxy rules from MCP to SPEC.md 7.6.4: match the `redirect_uri` exactly, and accept a return only from the same browser. Added this specification's own rules to bind each approval to the page that the user saw, and to ask for consent again if the client changes ([source](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices))
 - Added issuer checks to SPEC.md 7.6.2 and 7.6.5, and rules for scope errors, scope hierarchies, and `offline_access` to 7.6.6. A missing scope gets `403`, which MCP makes a SHOULD ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization))
@@ -57,6 +65,9 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Changed
 
+- Changed the document version from 0.1.0 to 0.2.0
+- Replaced `resources/subscribe` with `subscriptions/listen` in SPEC.md 16.1, because MCP 2026-07-28 replaced it
+- Added MCP's advice on the `https://` resource scheme to SPEC.md 16.1
 - Corrected the consent-cookie attack in SPEC.md 7.6.4. It mixed the third party's code with the MCP code. It also applies to Client ID Metadata Documents, not only to dynamic client registration
 - Corrected SPEC.md 7.6.1, which accepted only the `aud` claim and disagreed with 7.6.2
 - Marked protocol logging (SPEC.md 9.4) and sampling (16.4) as deprecated. The requirements stay for servers that still use them ([source](https://modelcontextprotocol.io/specification/2026-07-28/deprecated))
@@ -106,3 +117,7 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 - Removed figures with no source that could be confirmed: "30+ CVEs" in README.md, and in THREAT_MODEL.md the CyberArk 80% success rate, the `ua-parser-js` weekly downloads, and the number of CI pipelines in the Codecov attack
 - Removed the `ua-parser-js` malware details from THREAT_MODEL.md, because the cited CISA alert does not state them
+
+## [0.1.0] - 2026-03-29
+
+Initial release.

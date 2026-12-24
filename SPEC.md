@@ -1,7 +1,7 @@
 # MCP Server Security Specification
 
-**Version:** 0.1.0 (Draft)
-**Date:** 2026-03-29
+**Version:** 0.2.0 (Draft)
+**Date:** 2026-12-23
 **Status:** Draft
 **Author:** T. Caruso
 
@@ -498,6 +498,17 @@ input_schema(
 
 This schema enforces that `id` is present and is a string, `status` (if provided) is one of four known values, `name` (if provided) is at most 255 characters, and no other fields are accepted. The LLM cannot pass `admin: true` or `query: "DROP TABLE"` --- those fields are rejected at the schema level.
 
+**Schema versions, references, and limits:**
+
+A schema is also an input to the validator. This matters most if the server uses schemas that it did not write, for example a gateway that gets tool definitions from other servers.
+
+- A schema without a `$schema` field uses JSON Schema 2020-12. The server MUST support that version, and SHOULD document any other version that it supports [51].
+- If a schema names a version that the server does not support, the server MUST return an error [51]. It MUST NOT get the definition of that version from the network.
+- The server MUST NOT automatically open a network address from a `$ref` [51]. A relative `$ref` can also become a network address, because `$id` sets its base. Tool schemas SHOULD keep shared definitions in `$defs`.
+- If a reference cannot be resolved, the server MUST reject the schema. It MUST NOT treat the missing part as "anything is valid". MCP makes this a SHOULD [51].
+- MCP permits a mode that opens network references if the operator turns it on. This mode MUST be off by default [51]. If a server has it, the server MUST use an allowlist of hosts, the SSRF rules in Section 8.1, a timeout, and a size limit, and MUST log each address. MCP makes these limits a SHOULD.
+- The server MUST limit the depth of a schema, the number of subschemas, and the time for each validation. If validation reaches the time limit, the server MUST reject the input. `anyOf`, `oneOf`, `allOf`, `$ref` loops, and some `pattern` values can make a small input slow to check. MCP makes these limits a SHOULD [51].
+
 ### 3.2 Server-Side Validation
 
 Schema validation catches structural problems. Server-side validation catches semantic problems. Both are required --- this is defense in depth (Section 2.4).
@@ -560,6 +571,8 @@ The following table summarizes injection vectors, how to detect them in tool inp
 #### Section 3 Checklist
 
 - [ ] Every tool defines an `input_schema` with types, required fields, and `additionalProperties: false` (3.1)
+- [ ] The validator does not open network addresses from `$ref` or `$schema`, and a schema with an unresolved reference is rejected (3.1)
+- [ ] Schema depth, the number of subschemas, and validation time are limited (3.1)
 - [ ] Every string parameter has a `maxLength` (3.1, 3.3)
 - [ ] `enum` is used for parameters with known value sets (3.1)
 - [ ] Server-side validation is implemented in addition to schema validation (3.2)
@@ -1877,7 +1890,7 @@ The following table defines the categories of security tests, what they verify, 
 | **Tool authorization** | When the server restricts tools, a client without permission cannot run a restricted tool, including one omitted from its `tools/list`. Tests verify that the server returns `isError: true`, or `403` when the HTTP transport refuses the request, that the operation did not start, that backend state is unchanged, and that the log entry for the request ID has the status `denied` (Sections 7.3 and 9.1) | Every PR |
 | **Repeated writes** | A write that is sent twice, including after a timeout, changes backend state once. This applies to write tools that are annotated `idempotentHint: true` (Section 4.3) | Every PR |
 | **Credential handling** | No credentials in logs, source code, error messages, or tool outputs | Every PR |
-| **Schema conformance** | Every tool's `input_schema` rejects `additionalProperties`, enforces `required` fields, validates types | Every PR |
+| **Schema conformance** | Every tool's `input_schema` rejects `additionalProperties`, enforces `required` fields, validates types, and has no `$ref` to a network address | Every PR |
 | **Tool description hygiene** | No tool descriptions contain behavioral directives, cross-tool references, or instruction patterns | Every PR |
 | **SSRF prevention** | URL parameters are validated against the SSRF blocklist; private IPs, metadata endpoints, and localhost are rejected | Every PR |
 | **Dependency vulnerabilities** | `bundle audit` (or equivalent) finds no critical or high vulnerabilities | Every PR |
@@ -2015,6 +2028,12 @@ The following checklist SHOULD be executed manually or via automated security te
 24. **Client metadata documents (T5, HTTP only):** Do this test if the server accepts Client ID Metadata Documents. First complete a flow with a valid document. Make each document below valid except for the fault that you test, and use certificates that the server trusts.
     - Use each of these client IDs: a URL that resolves to a loopback address, a URL that resolves to a private address, a URL that redirects to a private address, a URL that uses `http`, a document that is larger than the limit, and a document whose `client_id` is not identical to its URL. Verify that no authorization continues. For the first three, verify that the internal address receives no connection.
     - Use a valid document whose `logo_uri` is an internal URL. Then use one whose `jwks_uri` is an internal URL and whose `token_endpoint_auth_method` is `private_key_jwt`, and send the token request. The authorization can continue, but the internal address must receive no connection.
+25. **Subscription permissions (T10):** Do this test if the server supports resource subscriptions. Use two users: user A can read a resource, and user B cannot.
+    - As user B, subscribe to that resource, to a resource that user B can read, and to a URI that does not exist. Verify that the acknowledgment has only the resource that user B can read. Change all the resources, and verify that user B gets a notification only for that one.
+    - As user A, subscribe to the resource, change it, and verify that a notification arrives. Remove user A's permission while the stream is open. Change the resource again, and verify that no notification arrives. Use a second subscriber with permission to verify that the server did send this change.
+    - Subscribe with a credential that expires soon, if the server uses such credentials. Verify that the server ends the stream when the credential expires.
+26. **Cache hints (T11):** Do this test if the server accepts MCP 2026-07-28. As two users with different permissions, call each list method and read a resource that only one of them can read. Follow all the pages. Verify that each result that is different for the two users, or that is not safe to show to everyone, has `cacheScope: "private"`, and that all pages of a list have the same value. Then remove one user's permission. As that user, send the same request directly to the server, and verify that the server refuses it or leaves the data out. If there is a gateway with a cache, repeat the first calls through it, one user immediately after the other, and verify that no user gets the other user's result.
+27. **Schema references and limits (T5):** Do this test if the server uses schemas that it did not write. Supply a schema with a `$ref` to an address that you control, one with a relative `$ref` and an `$id` at that address, and one with a `$schema` value at that address. Verify that the address receives no connection, and that the server rejects each schema. Then supply a schema that is deeper than the limit, and one with a `pattern` that is slow for a chosen input. Verify that the server rejects the first, stops the validation of the second at the time limit, and continues to answer other requests.
 
 ### 12.5 Conformance Testing
 
@@ -2566,7 +2585,34 @@ Resources are application-controlled data that the server exposes to clients. Th
 **Access Control:**
 
 - Access controls SHOULD be implemented for sensitive resources. Not all resources should be visible to all clients. When the server exposes resources containing PII, credentials, configuration, or other sensitive data, the server SHOULD restrict access based on client identity or role.
-- Resource subscriptions (`resources/subscribe`) MUST validate that the client is authorized to subscribe to the requested resource. Subscriptions create persistent data flows that bypass per-request authorization checks --- a client that subscribes once receives all subsequent updates without re-authorization. The server MUST re-validate authorization when the subscription delivers updates if the authorization context may have changed (e.g., the client's session has expired or their permissions have been modified).
+- The server SHOULD use the `https://` scheme only for resources that the client can get directly from the web [36]. The access controls of the MCP server do not apply to such a request.
+
+**Subscriptions:**
+
+In MCP 2026-07-28, a client subscribes with `subscriptions/listen`, and the request can stay open for a long time [53]. A check at the start is not sufficient, because permissions can change while the stream is open. MCP does not give authorization rules for subscriptions. The rules below are this specification's own, except where they cite [53].
+
+- The server MUST authenticate and authorize the `subscriptions/listen` request, and MUST validate each URI in `resourceSubscriptions` and check the caller's permission to read it.
+- The server MUST leave each URI that the caller cannot read out of the acknowledgment. It MUST do the same for a URI that does not exist, so that the caller cannot learn which one it is.
+- The server MUST NOT send a type of notification that the client did not request [53].
+- Before each `notifications/resources/updated` message, the server MUST check again that the caller can read the URI in that message. The URI can be a sub-resource of the one in the subscription [52]. If the caller cannot read it, the server MUST NOT send the message, because the URI and the time of a change are also data.
+- The server SHOULD send a list change notification only if the list that this caller can see has changed.
+- The server MUST end the stream when the caller's credential expires, or when the server learns that it is revoked. If the credential has no expiration, the server MUST limit the duration of the stream. RECOMMENDED: 1 hour.
+- The server MUST limit the number of open subscriptions for each caller, and the number of URIs in each subscription.
+- The subscription ID is the ID of the client's JSON-RPC request [53]. Two clients can use the same value. The server MUST NOT use it alone to select the stream for a message (Section 6.2).
+
+Appendix B applies the same rules to `resources/subscribe`, which earlier versions use.
+
+**Cache hints:**
+
+In MCP 2026-07-28, the complete results of `server/discover`, `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, and `resources/read` MUST have two cache hints: `ttlMs` and `cacheScope` [52]. With `cacheScope: "public"`, a client or a shared gateway can store the result and give it to any user, even if the first request was authenticated [52].
+
+- The server MUST set `cacheScope` to `"private"` if the result depends on the caller, for example on the user, the tenant, or the scopes of the token. This includes a tool list that the server filters by permission.
+- The server MUST use `"public"` only if the result is the same for every caller, and is safe to show to a person without credentials. If the server cannot decide, it MUST use `"private"`. MCP requires only that a public result has no user-specific data. The rest is this specification's own rule.
+- All pages of one list MUST have the same `cacheScope` [52].
+- The server MUST NOT use `cacheScope` as its only access control [52]. It MUST check permission on every request that it receives.
+- A client can continue to use a stored result after the user loses permission. The server MUST set `ttlMs` to `0` or more [52], and SHOULD NOT set it longer than the delay that is acceptable after a permission change. RECOMMENDED: `0` for sensitive data, and 5 minutes or less for other private results. `ttlMs` is only a hint. It does not make a client delete data.
+- A client MUST NOT store the result of a request that carries `inputResponses` or `requestState` [52]. The server SHOULD set `"private"` and a `ttlMs` of `0` on such a result.
+- If the server or its gateway stores private results, the cache key MUST include the authorization context, in addition to the method and its parameters. An access token MUST NOT be part of a key in readable form.
 
 **Content Safety:**
 
@@ -2700,7 +2746,10 @@ The MCP specification [36] recommends that clients present sampling requests to 
 - [ ] `file://` resource paths are canonicalized and validated against configured root directories (16.1)
 - [ ] `https://` resources are subject to SSRF prevention (Section 8.1) (16.1)
 - [ ] Resource access controls are implemented for sensitive resources (16.1)
-- [ ] Resource subscriptions validate client authorization at subscription time and on delivery (16.1)
+- [ ] Resource subscriptions validate client authorization at subscription time and before each notification (16.1)
+- [ ] A subscription stream ends when the caller's credential expires, and the number of subscriptions and URIs is limited (16.1)
+- [ ] Results that depend on the caller have `cacheScope: "private"`, and `"public"` is used only for results that anyone can see (16.1)
+- [ ] `cacheScope` is not used as an access control, and `ttlMs` is short enough for a permission change (16.1)
 - [ ] Resource content from external sources is treated with the same ATPA defenses as tool outputs (16.1)
 - [ ] Binary resources have documented size limits and are base64-encoded (16.1)
 - [ ] Resource template parameters are validated with the same rigor as tool inputs (16.1)
@@ -2736,7 +2785,7 @@ The MCP specification [36] recommends that clients present sampling requests to 
 
 This appendix provides sources for quantitative claims, cited vulnerabilities, and normative requirements in this specification. Sources are grouped by class.
 
-**Normative sources** ([1]-[6], [34]-[50]) are official specifications, RFCs, and one Internet-Draft [47]. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer, they go beyond what the protocol requires, based on observed attack patterns and operational practice.
+**Normative sources** ([1]-[6], [34]-[53]) are official specifications, RFCs, and one Internet-Draft [47]. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer, they go beyond what the protocol requires, based on observed attack patterns and operational practice.
 
 ## Normative: Official Specifications
 
@@ -2785,6 +2834,12 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [49] MCP Client Registration, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration
 
 [50] MCP Authorization Security Considerations, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations
+
+[51] MCP Base Protocol, Version 2026-07-28 (JSON Schema Usage). https://modelcontextprotocol.io/specification/2026-07-28/basic/index#json-schema-usage
+
+[52] MCP Caching, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching
+
+[53] MCP Subscriptions, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions
 
 ## Informative: Security Research
 
@@ -2866,6 +2921,7 @@ Some requirements here are stricter than MCP. For example, MCP recommends that a
 - The server MUST keep the routing data of each session separate from the routing data of every other session. If an SDK object does not do this, the server MUST create a new object for each session. This extends the client isolation requirements in Section 6.2.
 - The server MUST answer `initialize` with an accepted earlier version, or reject it. It MUST NOT select MCP 2026-07-28 or a version that is not accepted (Section 6.2). Each later request MUST carry exactly one `MCP-Protocol-Version` header with an accepted version. MCP lets a server treat a missing header as version `2025-03-26` [39], so the header MAY be missing only if that version is accepted.
 - If a request has the header `MCP-Protocol-Version: 2026-07-28`, it uses MCP 2026-07-28, even in an existing session. The server MUST apply the request validation rules in Section 6.2 to it.
+- If the server supports `resources/subscribe`, it MUST apply the authorization rules and the limits for subscriptions in Section 16.1. These versions have no acknowledgment, so the server MUST answer with the same error for a URI that the caller cannot read and for a URI that does not exist.
 
 ### B.2 Session Management
 
@@ -2893,6 +2949,7 @@ These tests extend the checklist in Section 12.4. Use requests that use an earli
 #### Appendix B Checklist
 
 - [ ] Every request is authenticated and authorized, including requests in an existing session (B.1)
+- [ ] `resources/subscribe` follows the subscription rules in Section 16.1 (B.1)
 - [ ] GET and DELETE requests to the MCP endpoint require authentication, if the server supports them (B.1)
 - [ ] Session routing data is kept separate (B.1)
 - [ ] `initialize` selects only an accepted earlier version, never MCP 2026-07-28 (B.1)
