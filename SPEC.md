@@ -1943,11 +1943,13 @@ The following checklist SHOULD be executed manually or via automated security te
     - Remove the user's permission after the first question, and then send a valid retry. The server can return its usual error for a denied call.
     - If the state can be used only once, send the same valid retry twice at the same time. Verify that the operation runs once. The server can return any error for the other retry. If the operation has more than one question, answer the first question twice with the same value, and complete both. Verify that the operation runs once.
 21. **Borrowed state handle (T11, HTTP only):** Do this test if the server gives state handles to clients. As the first user, get a state handle, and verify that it works. As a second user who has the same permissions, send it to each tool that accepts it. If the backend shares the handle between users on purpose, use a second user who does not have permission. Verify that the server returns no data of the first user and changes nothing. If handles expire, repeat the call as the first user after the handle expires, and verify that the server rejects it.
-22. **Elicitation phishing (T16 in THREAT_MODEL.md):** Do this test if the server uses URL mode elicitation. First complete a flow correctly, and verify that the operation succeeds. Then open its URL again, and verify that nothing changes. For each step below, start a new flow as the first user. Verify that the server stores no credential for any user, and that a retry with an `accept` answer does not complete the operation.
+22. **Elicitation phishing (T16 in THREAT_MODEL.md):** Do this test if the server uses URL mode elicitation. First complete a flow correctly, and verify that the operation succeeds. Then open its URL again, and verify that nothing changes. Before each step below, remove the stored credentials of every test user, and start a new flow as the first user. Verify that the server stores no credential for any user, and that a retry with an `accept` answer does not complete the operation.
     - Do not open the URL. Send the retry with an `accept` answer.
-    - Open the URL after it expires.
-    - If the server has more than one user, sign in to a second browser as a second user. Open the URL there. Then open it in a browser with no sign-in, and do not sign in.
-    - If the server has more than one user and the flow uses a third party, open the URL in the first user's browser, and stop at the third party's page. Open the address of that page in the second browser, and complete the flow there.
+    - Open the URL after it expires, and try to complete the interaction, including any form.
+    - If the flow uses a third party, stop before the third party sends the user back. Change the `state` value in the address that comes back. Repeat the step with no `state` value.
+    - If the server has more than one user, sign in to a second browser as a second user. Open the URL there, and try to complete the interaction, including any form. Repeat the step in a browser with no sign-in, and do not sign in.
+    - If the server has more than one user, open the URL in the first user's browser, and stop before the last step. In that browser, sign in to the server as the second user, and complete the interaction.
+    - If the server has more than one user and the flow uses a third party, open the URL in the first user's browser, and stop at the third party's page. Open the address of that page in the second browser, and complete the flow there. Then open the address that came back in the first user's browser.
     - If the server asks for sensitive information, use a client that supports only form mode. Verify that the server does not ask for that information in a form.
 
 ### 12.5 Conformance Testing
@@ -2538,9 +2540,9 @@ Elicitation lets an MCP server ask the user a question through the client. In MC
 These rules apply to both modes:
 
 - The server MUST NOT send a question in a mode that the client does not support [41]. If the client does not support URL mode, the server MUST NOT ask for sensitive information in form mode instead.
-- The server MUST bind each question to the user and to the original request. In MCP 2026-07-28, use `requestState` (Section 2.2), or a record in the backend. In earlier versions, the server MUST accept an answer only from the user who received the question.
-- The server MUST identify the user from the credentials of the request (Section 7.1), not from an answer. A user can write any name in a form [41].
-- An answer comes from the client. It does not prove that a person saw the question or agreed. The server MUST NOT use an `accept` answer as permission. It MUST check the user's permission as it does for every other request (Section 7.3).
+- The server MUST bind each question to the user, to the authenticated client if the credentials identify one, and to the original request. MCP requires the client and the user [41]. The `clientInfo` value does not identify a client, because any client can send any name. In MCP 2026-07-28, use `requestState` (Section 2.2). It can hold the state, or the ID of a record in the backend. In earlier versions, the server MUST accept an answer only from the user and the client that received the question.
+- The server MUST identify the user as Section 2.2 describes, not from an answer. A user can write any name in a form [41].
+- An answer comes from the client. It does not prove that a person saw the question or agreed. The server MUST NOT use an `accept` answer as permission. It MUST check the user's permission as it does for every other request (Section 7.3). The server can use an answer as the confirmation step in Section 7.3, but only in addition to the permission check.
 
 **Form Mode:**
 
@@ -2549,7 +2551,7 @@ Form mode collects structured input inline --- the client presents a form to the
 - The server MUST NOT request sensitive information via form mode. Passwords, API keys, tokens, payment credentials, social security numbers, and other secrets MUST use URL mode (below) instead. MCP has this rule for secrets that give access or authorize a payment [41]. This specification also includes government identifiers. Form mode data transits through the MCP client and is visible to it. Any data collected via form mode MUST be treated as potentially observable by the client application, the LLM, and any logging or telemetry the client performs.
 - The server MUST validate form responses against the expected schema. The MCP specification [41] restricts elicitation schemas to flat JSON objects with primitive types (string, number, boolean, enum), and arrays only for multi-select enums. The server MUST reject responses that do not conform to the expected schema. MCP makes this validation a SHOULD [41].
 - The server SHOULD NOT put a URL that the user is expected to open in any field of a form mode request [41]. Use URL mode for it.
-- The three response actions (accept, decline, cancel) MUST all be handled gracefully. The server MUST NOT assume the user will always accept. A user who declines or cancels an elicitation request is exercising a legitimate choice, and the server MUST continue operating correctly. Specifically:
+- The three response actions (accept, decline, cancel) MUST all be handled gracefully. The server MUST NOT assume the user will always accept. It MUST also handle a client that fails to process the question or never retries [41]. A user who declines or cancels an elicitation request is exercising a legitimate choice, and the server MUST continue operating correctly. Specifically:
   - `accept`: In form mode, process the provided data. In URL mode, the user agreed to open the URL. This does not mean that the user completed the interaction (see below).
   - `decline`: The user explicitly refused. The server SHOULD NOT re-request the same information immediately. Repeated re-requests are a user-hostile pattern and may violate consent requirements.
   - `cancel`: The user dismissed the request without a decision. The server MAY re-request later if the information is still needed.
@@ -2575,10 +2577,13 @@ URL mode opens an out-of-band browser context for sensitive interactions (e.g., 
   4. The server binds the victim's tokens to the attacker's account.
 
   This is **elicitation phishing** (T16 in THREAT_MODEL.md). A random token in the URL does not prevent it, because the attacker sends the whole URL, with the token. The OAuth `state` parameter does not prevent it by itself, for the same reason. The server must identify the person in the browser.
-- To verify the user, the server MUST do these checks:
-  1. The URL opens a page of the server, not the page of a third party. The page MUST identify the person in the browser, for example with a sign-in at the authorization server that the MCP server uses. The issuer and the subject MUST match the user who received the question. Only then can the page continue.
-  2. If the page sends the user to a third party, the server MUST bind the `state` value to that browser, for example with a cookie. When the third party sends the user back, the server MUST verify that the same browser returns the same `state`. Otherwise, an attacker can open the page, and then send the third party's address to the victim. MCP describes only the first check on its elicitation page [41], and gives `state` rules for proxies in its security best practices [38].
-- If the server cannot identify the person in the browser, it MUST NOT use URL mode to get credentials. A server on the user's own computer is an exception if it has one user, starts the flow itself, and receives the result on a loopback address. It MUST still verify the `state` value.
+- MCP requires that the same user starts and completes the flow [41]. Its elicitation page describes only the first check below as a way to do this. The other checks are this specification's own rules. MCP has similar `state` rules for proxies [38]. To verify the user, the server MUST do these checks:
+  1. **When the URL is opened:** The URL opens a page of the server, not the page of a third party. The page MUST identify the person in the browser, for example with a sign-in at the authorization server that the MCP server uses. The person MUST be the user who received the question. If the user comes from an access token, compare the issuer and the subject. The server MUST NOT take the user's identity from the URL. Only then can the page continue.
+  2. **During that sign-in:** The sign-in MUST bind its own `state` value to the browser. Otherwise, an attacker can sign the victim's browser in as the attacker, and check 1 passes.
+  3. **When a third party sends the user back:** The server MUST bind the `state` value to the browser that opened the page, for example with a cookie. It MUST verify that the same browser returns the same `state`. Otherwise, an attacker can open the page, and then send the third party's address to the victim. The value MUST be random, single-use, and short-lived. If a different browser returns the value, the server MUST end the flow, so that nobody can use the result later.
+  4. **Before the server stores anything:** When the user comes back or submits a form, the server MUST verify again that the person signed in to that browser is the user who received the question. A different person can sign in after check 1.
+- The result MUST come back through the browser that the server verified. The server MUST NOT use a flow without this property, such as the OAuth device flow, to get a user's credentials. An attacker can pass check 1 and then send the device code to a victim. RFC 8628 describes this attack [44].
+- If the server cannot identify the person in the browser, it MUST NOT use URL mode to get credentials. A server on the user's own computer is an exception if it has one user, starts the flow itself, and receives the result on a loopback address. Checks 1, 2, and 4 do not apply to that server. It MUST listen only on the loopback address. For an OAuth flow, it MUST verify the `state` value and use PKCE, because another local program can receive the authorization code [43]. For its own form, it MUST verify a random, single-use ID.
 - Credentials obtained via URL mode MUST NOT be transmitted back to the MCP client. They MUST be stored server-side only. If the server needs to indicate to the client that credentials were successfully obtained, it SHOULD return a status message (e.g., "GitHub authorization successful") without including the credential values.
 
 ### 16.4 Sampling Security
@@ -2588,7 +2593,7 @@ URL mode opens an out-of-band browser context for sensitive interactions (e.g., 
 A server that calls an LLM provider directly takes over controls that the client had:
 
 - The provider's API key is a credential of the server. Section 7.5 applies to it.
-- The server pays for each call. The rate limits in Section 4.6 apply, and the server MUST limit loops of LLM calls.
+- The server pays for each call. Section 4.6 limits tool calls, not LLM calls. The server MUST also limit the number of LLM calls for each tool call.
 - The client does not show these calls to the user. The server's documentation MUST say which data the server sends to the provider.
 - LLM output is untrusted content. The rules for tool output in Section 5 apply to it.
 
@@ -2640,11 +2645,13 @@ The MCP specification [36] recommends that clients present sampling requests to 
 - [ ] Form mode elicitation does not collect sensitive data (passwords, tokens, API keys) (16.3)
 - [ ] Form responses are validated against the expected schema (16.3)
 - [ ] All three elicitation response actions (accept, decline, cancel) are handled gracefully (16.3)
-- [ ] Each question is bound to the user and the original request, and an `accept` answer is not used as permission (16.3)
+- [ ] Each question is bound to the user, the authenticated client, and the original request, and an `accept` answer is not used as permission (16.3)
 - [ ] The server does not ask for sensitive information in form mode when the client does not support URL mode (16.3)
 - [ ] Elicitation URLs contain no sensitive information and give no access by themselves (16.3)
 - [ ] An elicitation URL opens a page of the server that verifies that the person in the browser is the user who received the question (16.3)
-- [ ] When a third party sends the user back, the server verifies that the same browser returns the same `state` (16.3)
+- [ ] When a third party sends the user back, the server verifies that the same browser returns the same `state`. A different browser ends the flow (16.3)
+- [ ] The user is verified again before the server stores anything, and the sign-in is protected with its own `state` value (16.3)
+- [ ] The server does not use the OAuth device flow to get a user's credentials (16.3)
 - [ ] The server checks its own record before it treats a URL mode interaction as complete (16.3)
 - [ ] Credentials from URL mode are stored server-side only, never transmitted to the MCP client (16.3)
 - [ ] Sampling requests have iteration limits to prevent unbounded agentic loops (16.4)
@@ -2658,7 +2665,7 @@ The MCP specification [36] recommends that clients present sampling requests to 
 
 This appendix provides sources for quantitative claims, cited vulnerabilities, and normative requirements in this specification. Sources are grouped by class.
 
-**Normative sources** ([1]-[6], [34]-[42]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer, they go beyond what the protocol requires, based on observed attack patterns and operational practice.
+**Normative sources** ([1]-[6], [34]-[44]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer, they go beyond what the protocol requires, based on observed attack patterns and operational practice.
 
 ## Normative: Official Specifications
 
@@ -2691,6 +2698,10 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [41] MCP Elicitation, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation
 
 [42] MCP Deprecated Features, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/deprecated
+
+[43] RFC 8252: OAuth 2.0 for Native Apps. W. Denniss, J. Bradley. https://www.rfc-editor.org/rfc/rfc8252
+
+[44] RFC 8628: OAuth 2.0 Device Authorization Grant. W. Denniss, J. Bradley, M. Jones, H. Tschofenig. https://www.rfc-editor.org/rfc/rfc8628
 
 ## Informative: Security Research
 
