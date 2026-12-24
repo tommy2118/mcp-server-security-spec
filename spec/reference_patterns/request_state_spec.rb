@@ -81,6 +81,14 @@ RSpec.describe "SPEC.md 2.2 RequestState" do
     expect { verify(issued) }.to be_rejected
   end
 
+  it "gives a value a lifetime of five minutes by default" do
+    request_states = sample.new(key: "k" * 32, clock: clock)
+    issued = request_states.issue(state, user: "pat", request: request)
+    clock.now += 300
+
+    expect { request_states.verify(issued, user: "pat", request: request) }.to be_rejected
+  end
+
   it "rejects a value issued to another user" do
     expect { verify(issued, user: "sam") }.to be_rejected
   end
@@ -95,6 +103,11 @@ RSpec.describe "SPEC.md 2.2 RequestState" do
     end
   end
 
+  # A client can send 1e400, which Ruby reads as infinity and cannot write as JSON.
+  it "rejects a retry whose arguments cannot be written as JSON" do
+    expect { verify(issued, request: transfer("to" => "alice", "amount" => Float::INFINITY)) }.to be_rejected
+  end
+
   it "rejects a value issued for another resource" do
     reading = { "method" => "resources/read", "uri" => "file:///lesson" }
     issued_for_lesson = request_states.issue(state, user: "pat", request: reading)
@@ -102,15 +115,20 @@ RSpec.describe "SPEC.md 2.2 RequestState" do
     expect { verify(issued_for_lesson, request: reading.merge("uri" => "file:///answers")) }.to be_rejected
   end
 
-  # A failed user lookup would otherwise give every caller the same user.
-  [nil, ""].each do |user|
-    it "does not issue a value for the user #{user.inspect}" do
-      expect { request_states.issue(state, user: user, request: request) }
-        .to raise_error(ArgumentError, "user is required")
-    end
+  it "accepts a user made of an issuer and a subject, and rejects the subject from another issuer", :aggregate_failures do
+    issued_to_pair = request_states.issue(state, user: ["https://one.example", "pat"], request: request)
 
-    it "does not verify a value for the user #{user.inspect}" do
-      expect { verify(issued, user: user) }.to raise_error(ArgumentError, "user is required")
+    expect(verify(issued_to_pair, user: ["https://one.example", "pat"])).to eq(state)
+    expect { verify(issued_to_pair, user: ["https://two.example", "pat"]) }.to be_rejected
+  end
+
+  # A failed user lookup would otherwise give every caller the same user.
+  [nil, "", false, [], ["https://one.example", nil], ["https://one.example", ""], { "subject" => nil }].each do |user|
+    it "does not issue or verify a value for the user #{user.inspect}", :aggregate_failures do
+      refused = raise_error(ArgumentError, "user must be a string, or a list of strings, with no empty part")
+
+      expect { request_states.issue(state, user: user, request: request) }.to refused
+      expect { verify(issued, user: user) }.to refused
     end
   end
 

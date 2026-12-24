@@ -10,7 +10,7 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 - Added rules for `requestState` to SPEC.md 2.2: bind it to the user, a short expiry, and the original request, do not continue without it, and check permission on each retry. MCP recommends the binding, and this specification requires it ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr))
 - Added a Ruby sample that signs and verifies `requestState` to SPEC.md 2.2, with RSpec examples that run it from the document's own text
-- Added an exception to SPEC.md 2.2: a server can record the use of state that can be used only once
+- Added a rule to SPEC.md 2.2 that the server enforces single use, and an exception that lets it record that use
 - Added rules for state handles to SPEC.md 2.2 and 15.3. MCP recommends that a handle is bound to its user, and this specification requires it ([source](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices))
 - Added tests 20 and 21 to SPEC.md 12.4, state handles and `requestState` to THREAT_MODEL.md T11, and the matching checklist and COMPLIANCE_MATRIX.md items
 - Added request validation to SPEC.md 6.2: the server rejects an MCP 2026-07-28 request when a required header is missing, repeated, or different from the body. A gateway that authorizes from the headers must deny by default, must also read the version from the body, and must reject duplicate keys ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http))

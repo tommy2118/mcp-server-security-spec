@@ -824,7 +824,7 @@ This section also covers two related failures of the HTTP transport. In the firs
 MCP 2026-07-28 replaces session state with values that the client holds. These values have similar risks, and the `requestState` risks also apply to stdio servers:
 
 1. **Stolen or guessed state handles.** A state handle is an identifier for state in the backend, such as a cart ID. If the server does not check who sends it, an attacker can use another user's state. [38]
-2. **Changed `requestState`.** If the value is not signed or encrypted, a client can change it, for example from "not approved" to "approved". [35]
+2. **Changed `requestState`.** If the value has no integrity protection (a signature or authenticated encryption), a client can change it, for example from "not approved" to "approved". [35]
 3. **Borrowed `requestState`.** A valid value can be used by a different user, with a different request, after a long time, or more than once.
 4. **Missing `requestState`.** A client can send only the answers and leave the state out. A server that reads the answers first can then skip the check.
 
@@ -863,8 +863,8 @@ MCP 2026-07-28 replaces session state with values that the client holds. These v
 | Require authentication for every HTTP endpoint and method that receives MCP messages, sends MCP messages, or ends a session | Section 7.1, Appendix B.1 |
 | Deny all requests when an IP allowlist is empty or missing | Section 7.1 |
 | Bind `requestState` to the user, a short expiry, and the original request, and verify it before reading the client's answers | Section 2.2 |
-| Check permission again on each retry, and record state that can be used only once | Section 2.2 |
-| Bind each state handle to its user, and do not accept it as proof of identity | Section 2.2 |
+| Check permission again on each retry, and reject a second use of state that can be used only once | Section 2.2 |
+| Bind each state handle to its user, or check permission on each use if it is shared on purpose. Do not accept it as proof of identity | Section 2.2 |
 | For stdio transport: session management is not applicable (single client per process) | Section 6.1 |
 
 ### Thin Adapter Status

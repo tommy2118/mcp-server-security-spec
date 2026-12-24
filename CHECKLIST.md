@@ -97,10 +97,10 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] All tools are stateless: class methods or pure functions, no mutable instance state (SPEC 2.2)
 - [ ] No credentials, sessions, or authorization decisions cached in server memory (SPEC 2.2)
 - [ ] State encoded in opaque tokens is integrity-protected, unless a changed token can only cause a failed request or return data that the caller can already request (SPEC 2.2)
-- [ ] `requestState` that affects authorization, resource access, or business logic is bound to the user, a short expiry, and the original request (SPEC 2.2)
+- [ ] `requestState` that affects authorization, resource access, or business logic is integrity-protected and bound to the user, a short expiry, and the original request, and the server checks all three on each retry (SPEC 2.2)
 - [ ] A retry with no `requestState` does not continue an operation, and each retry checks permission again (SPEC 2.2)
-- [ ] State that can be used only once is recorded when it is used (SPEC 2.2)
-- [ ] State handles are bound to a user and are not accepted as proof of identity (SPEC 2.2)
+- [ ] State that can be used only once is checked and recorded in one atomic step, and a second use is rejected (SPEC 2.2)
+- [ ] Each state handle is bound to its user, or is shared on purpose and the user's permission is checked on each use. No handle is accepted as proof of identity (SPEC 2.2)
 
 **SSRF Protection (if any tool accepts URLs)**
 
