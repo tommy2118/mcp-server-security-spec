@@ -2624,7 +2624,7 @@ The rules below are this specification's own, except where they cite [52]. For e
 - The server MUST NOT use `cacheScope` as its only access control [52]. It MUST check permission on every request that it receives.
 - A client can continue to use a stored result after the user loses permission. The server MUST set `ttlMs` to `0` or more [52], and SHOULD NOT set it longer than the delay that is acceptable after a permission change. RECOMMENDED: `0` for sensitive data, and 5 minutes or less for other private results. The same limit applies to a public result that can become restricted, because a stored copy stays available to everyone until `ttlMs` ends. `ttlMs` is only a hint. It does not make a client delete data.
 - A client MUST NOT store the result of a request that carries `inputResponses` or `requestState` [52]. The server SHOULD set `"private"` and a `ttlMs` of `0` on such a result.
-- If the server or its gateway stores private results, the cache key MUST include the authorization context (the user, the tenant, and the scopes), in addition to the method and its parameters. An access token MUST NOT be part of a key in readable form.
+- If the server or its gateway stores private results, it MUST NOT share them across authorization contexts. A different access token is a different context [52]. The cache key MUST include the user, the tenant, the scopes, and a value that identifies the access token, such as a keyed hash, in addition to the method and its parameters. An access token MUST NOT be part of a key in readable form.
 
 **Content Safety:**
 
