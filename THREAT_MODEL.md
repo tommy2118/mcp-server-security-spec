@@ -1173,7 +1173,7 @@ In a second form of the attack, the server checks who opens its URL, but does no
 |---|---|
 | Verify that the person who opens the URL is the user who received the question, before the flow continues | Section 16.3 |
 | Bind the OAuth `state` value to the browser that opened the URL, and verify both when the third party sends the user back. End the flow if a different browser returns the value | Section 16.3 |
-| Never accept an authorization code from a rejected return, because the victim can send it to the attacker | Section 16.3 |
+| Never accept an authorization code from a rejected return, because the victim can send it to the attacker. Section 16.3 describes a limit of this rule | Section 16.3 |
 | Verify the user again before the server stores anything, and protect the sign-in with its own `state` value | Section 16.3 |
 | Do not use the OAuth device flow to get a user's credentials | Section 16.3 |
 | Make elicitation URLs single-use, with a short expiration (recommended: 10 minutes) | Section 16.3 |
