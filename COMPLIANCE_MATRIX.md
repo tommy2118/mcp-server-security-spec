@@ -31,6 +31,9 @@ This matrix maps official MCP specification requirements (version 2026-07-28, an
 | Validate `Origin` header (HTTP transport) | MCP Spec: Transport | 6.2 | N/A | Stdio-only servers do not expose HTTP endpoints. |
 | Bind to localhost for local HTTP servers | MCP Spec: Transport | 6.2 | N/A | Stdio-only servers do not expose HTTP endpoints. |
 | Do not rely on earlier requests over the same connection | MCP Spec: Base Protocol | 6.1, 6.2 | Not assessed | Applies to stdio and HTTP servers. |
+| Reject requests whose metadata headers and body differ | MCP Spec: Transport | 6.2 | N/A | Applies only to HTTP servers. |
+| Reject protocol versions that the server does not support | MCP Spec: Versioning | 6.2 | N/A | Applies only to HTTP servers in SPEC.md. The operator must also choose a minimum version, which MCP does not require. |
+| Do not use `clientInfo` for security decisions | MCP Spec: Base Protocol | 4.6, 7.3, 9.3 | Not assessed | MCP says SHOULD NOT. This specification says MUST NOT. |
 | Use cryptographically secure session IDs | MCP Spec: Transport | Appendix B.2 | N/A | Applies only to HTTP servers that accept a protocol version earlier than MCP 2026-07-28 and assign session IDs. |
 | Include `Mcp-Session-Id` header in the `initialize` response | MCP Spec: Transport | Appendix B.2 | N/A | Applies only to HTTP servers that accept a protocol version earlier than MCP 2026-07-28 and assign session IDs. |
 | Implement session expiration | This specification | Appendix B.2 | N/A | Applies only to HTTP servers that accept a protocol version earlier than MCP 2026-07-28 and assign session IDs. |

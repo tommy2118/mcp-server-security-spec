@@ -79,7 +79,7 @@ The following threats are specific to or amplified by the MCP architecture. The 
 | T7 | **Command Injection** | Tool input parameters are interpolated into shell commands executed by the server. | Arbitrary command execution on the server host. | -- | In a 2025 assessment of popular MCP servers, 43% had command injection flaws [29]. CWE-78. Common in tools that wrap CLI utilities or perform system operations. Also covers argument injection (CWE-88), where a command reads input as an option. |
 | T8 | **Code Injection** | Tool input parameters are interpreted as code via `eval()`, `instance_eval`, `send()`, ERB templates, or similar dynamic execution mechanisms. | Arbitrary code execution within the server process. | -- | 67% of implementations surveyed use sensitive APIs related to code injection [11]. CWE-94. In Ruby servers, particular attention is needed for `send`, `public_send`, `instance_eval`, `class_eval`, and string interpolation into `system`/backtick calls. |
 | T9 | **Denial of Wallet** | LLM retry behavior on errors generates unbounded tool calls, consuming paid API resources (backend API calls, LLM tokens, cloud compute). | Financial damage via runaway API consumption. In one study, tools that induce loops increased token use by 4.3x to 20.3x in a coding agent [30]. | -- | Unique to the LLM-in-the-loop architecture. Traditional APIs have deterministic retry logic with backoff. LLMs retry based on reasoning, which may escalate (trying harder) rather than back off. A single malformed error response can trigger a retry storm. |
-| T10 | **Confused Deputy** | The MCP server's backend credentials are exercised via crafted tool calls that are syntactically valid but semantically unauthorized. The LLM generates the call; the server trusts the LLM; the backend trusts the server. | Unauthorized operations on the backend performed with the server's legitimate credentials. | -- | The MCP server is a textbook confused deputy. It holds credentials the LLM does not have, and it executes operations the LLM requests. If the LLM is manipulated (T1, T2), the server becomes the attacker's proxy to the backend. |
+| T10 | **Confused Deputy** | The MCP server's backend credentials are exercised via crafted tool calls that are syntactically valid but semantically unauthorized. The LLM generates the call; the server trusts the LLM; the backend trusts the server. | Unauthorized operations on the backend performed with the server's legitimate credentials. | -- | The MCP server is a textbook confused deputy. It holds credentials the LLM does not have, and it executes operations the LLM requests. If the LLM is manipulated (T1, T2), the server becomes the attacker's proxy to the backend. Also covers a request whose HTTP headers and body differ, so that a gateway checks one operation and the server runs another. |
 | T11 | **Session Hijacking (HTTP transport)** | Predictable or leaked session identifiers in HTTP-based MCP transport (SSE, Streamable HTTP) enable an attacker to take over an active session. MCP 2026-07-28 has no sessions, so this applies to servers that accept an earlier protocol version. | Full impersonation of the legitimate client. Attacker can invoke tools, read responses, and inject messages. | -- | Applies only to HTTP-based transports (SSE, Streamable HTTP), not stdio. In earlier protocol versions, session IDs are typically passed as URL parameters or headers. If generated with insufficient entropy or transmitted without TLS, they are trivially interceptable. Also covers endpoints without authentication and data sent to the wrong client. |
 | T12 | **Supply Chain** | Compromised MCP SDK, server dependency, or upstream package injects malicious code into the server. | Full compromise of the server process, including access to backend credentials and all tool functionality. | -- | `mcp-remote` had more than 437,000 downloads when CVE-2025-6514 was disclosed [13]. MCP servers depend on SDK libraries that are relatively new and rapidly evolving, increasing supply chain risk. The attack surface includes the MCP SDK itself, transport libraries, and any backend client libraries. |
 
@@ -558,7 +558,7 @@ Each tool MUST be independently callable and independently failable. A bug, cras
 Rate limiting in MCP servers is not a performance concern. It is a security concern. The LLM's autonomous retry and chaining behavior (Section 1.1) means that without rate limits, a single malformed response or transient error can trigger an unbounded loop of tool calls, each consuming backend API quota, LLM tokens, and compute resources. This is the denial-of-wallet threat (T9).
 
 - The server MUST implement per-tool rate limits.
-- The server SHOULD implement per-client rate limits (where the transport provides client identity).
+- The server SHOULD implement per-client rate limits (where the transport provides client identity). The limit MUST use the authenticated identity. It MUST NOT use `clientInfo`, because the client reports that value itself and can change it on each request. MCP says SHOULD NOT [36], and this specification is stricter.
 - The server MUST implement a global rate limit as a safety backstop that caps total tool invocations per time window regardless of tool or client.
 - Rate limits SHOULD be configurable per environment (e.g., higher limits in development, stricter in production).
 - RECOMMENDED defaults: 60 calls per minute per tool, 300 calls per minute global.
@@ -591,6 +591,7 @@ This phrasing works because it: (1) tells the LLM the failure is not due to bad 
 - [ ] Each tool is an independent class with no shared mutable state (4.5)
 - [ ] Tool failures are isolated and do not affect other tools (4.5)
 - [ ] Per-tool, per-client, and global rate limits are implemented (4.6)
+- [ ] Per-client rate limits use the authenticated identity, not `clientInfo` (4.6)
 - [ ] Rate limit error messages explicitly discourage LLM retry behavior (4.6)
 
 ---
@@ -771,6 +772,50 @@ MCP 2026-07-28 has no protocol sessions. Each request carries all the informatio
 - For requests that use MCP 2026-07-28, the server SHOULD ignore an `Mcp-Session-Id` header, and SHOULD NOT create or return session IDs. A server that accepts only this version SHOULD answer HTTP GET and DELETE requests to the MCP endpoint with `405 Method Not Allowed`.
 - If the server accepts an earlier protocol version, it MUST also meet the requirements in Appendix B.
 
+**Request validation:**
+
+In MCP 2026-07-28, HTTP headers repeat the protocol version, the method, and the name of the tool, prompt, or resource from the request body [39]. If a gateway reads the headers and the server reads the body, a client can show the gateway one tool and run another.
+
+A POST request *uses MCP 2026-07-28* if its `MCP-Protocol-Version` header names that version, or if the `io.modelcontextprotocol/protocolVersion` field in its body's `_meta` names that version. Every other POST request uses an earlier protocol version or an unknown one.
+
+For each request that uses MCP 2026-07-28:
+
+- The server MUST compare the `MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` headers with the request body. It MUST reject the request if a required header is missing, or if a header and the body differ [39].
+- If a tool's input schema defines an `Mcp-Param-{Name}` header and the request has a value for that parameter, the server MUST apply the same rule to that header [39].
+- The server MUST decode a Base64-encoded header value before it compares the value [39].
+- The server MUST reject the request if one of these headers occurs more than once. MCP does not state this rule.
+- The server MUST reject the request if the body does not name the protocol version, even if the header names it [36]. This also applies to an `initialize` request and to a request in an existing session.
+
+The server MUST answer each rejected request with `400 Bad Request` and the error for a condition that applies:
+
+| Condition | JSON-RPC error |
+|---|---|
+| The body does not have a required `_meta` field | `-32602` (`Invalid params`) [36] |
+| A header is missing, repeated, or malformed, or differs from the body | `-32020` (`HeaderMismatch`) [39] |
+
+These rules apply to authorization decisions:
+
+- The server MUST make each authorization decision from the values that it uses to run the request, not from the headers.
+- A gateway that makes a security decision from `Mcp-Method`, `Mcp-Name`, or `Mcp-Param-{Name}` MUST first read the protocol version from the body. It MUST reject each request that does not name MCP 2026-07-28 in both the header and the body. Servers do not compare the other headers of an earlier-version request with its body. MCP recommends a check of the version header only [39].
+- A gateway that reads the body to make a security decision MUST reject a body that has duplicate object keys, or MUST forward the body that it serialized from its own parsed copy. Otherwise, the gateway and the server can read different values from the same body.
+
+**Minimum protocol version:**
+
+MCP lets a server choose its versions, but does not require a minimum. This specification requires one.
+
+- The operator of an HTTP server MUST decide which protocol versions the server accepts. RECOMMENDED: accept only MCP 2026-07-28, unless a known client needs an earlier version.
+- The operator MUST NOT assume that an SDK rejects earlier versions. Some SDKs accept them by default.
+- The server, or a gateway in front of it, MUST NOT let a request run a tool, or any other operation, in a version that is not accepted.
+- If only MCP 2026-07-28 is accepted, the server or gateway MUST reject each POST request unless both of these conditions are true:
+  - The request has exactly one `MCP-Protocol-Version` header, and its value is `2026-07-28`.
+  - The version field in the body's `_meta` has the same value.
+- If only MCP 2026-07-28 is accepted, the server or gateway MUST NOT process a GET or DELETE request to the MCP endpoint. The response SHOULD be `405 Method Not Allowed`.
+- If the server rejects a request because it names a version that is not accepted, the server MUST answer with `400 Bad Request` and the error `-32022` (`UnsupportedProtocolVersion`), with the list of accepted versions [39] [40]. For an `initialize` request, or if a gateway rejects the request, this error is a SHOULD. Without it, a client that supports both kinds of version can try an earlier version next.
+- If a gateway enforces the minimum version, clients MUST NOT be able to reach the server except through the gateway.
+- If an earlier version is accepted, Appendix B applies.
+
+**Rationale:** A check of the version header alone is not sufficient. In tests of current SDKs on 2026-12-23, an earlier-version request with a `2026-07-28` header, or with two version headers, could run a tool. A server that accepts only MCP 2026-07-28 according to the rules above rejects these requests.
+
 **Client isolation:**
 
 - The server MUST NOT deliver a response, notification, or request that belongs to one client to another client.
@@ -810,6 +855,13 @@ server.run(transports: [stdio_transport, http_transport])  # Violates isolation
 - [ ] HTTP servers use TLS in production (6.2)
 - [ ] HTTP servers validate the `Origin` header on every request (6.2)
 - [ ] HTTP servers do not use an earlier request or a session ID to establish identity or permissions (6.2)
+- [ ] HTTP servers reject a request that uses MCP 2026-07-28 when a required header is missing, repeated, or different from the body, or when the body does not name the version (6.2)
+- [ ] Authorization decisions use the values that run the request, not the headers (6.2)
+- [ ] A gateway that authorizes from `Mcp-*` headers reads the version from the body, and rejects each request that does not use MCP 2026-07-28 (6.2)
+- [ ] A gateway that reads the body rejects duplicate object keys, or forwards its own serialized copy (6.2)
+- [ ] The accepted protocol versions are an explicit decision, and no operation runs in any other version (6.2)
+- [ ] If only MCP 2026-07-28 is accepted, the version check reads the header and the body (6.2)
+- [ ] If a gateway enforces the minimum version, clients cannot reach the server without it (6.2)
 - [ ] Servers that accept an earlier protocol version also meet Appendix B (6.2)
 - [ ] HTTP servers keep routing data separate, so that concurrent clients never receive each other's messages (6.2)
 - [ ] Each server process exposes exactly one transport (6.3)
@@ -928,7 +980,7 @@ Not all tools carry the same risk. A tool that reads a course title is fundament
 
 - The server SHOULD support tool visibility configuration: the ability to control which tools are exposed to which clients or environments. For example, destructive tools might be disabled in a "read-only" deployment mode.
 - Destructive tools (delete, update, state transitions) SHOULD require additional authorization beyond the baseline transport-level authentication. This MAY take the form of: a higher-privilege API key, an explicit confirmation step in the tool's input schema, or a separate authorization check against a policy service.
-- The server MAY implement a permission model that maps client identities to allowed tool sets. For stdio transport where the client identity is implicit, this MAY be implemented via environment-variable-driven configuration (e.g., `ENABLED_TOOL_CATEGORIES=read,create`).
+- The server MAY implement a permission model that maps client identities to allowed tool sets. The model MUST NOT use `clientInfo` as the identity, because the protocol does not verify that value. MCP says SHOULD NOT [36], and this specification is stricter. For stdio transport where the client identity is implicit, this MAY be implemented via environment-variable-driven configuration (e.g., `ENABLED_TOOL_CATEGORIES=read,create`).
 - Each tool's authorization requirements SHOULD be documented. At minimum, document whether the tool is read-only, creates data, modifies data, or deletes data.
 - When the server restricts which tools a client can call, it MUST check every `tools/call` request before the tool's operation starts. Omitting a tool from `tools/list` is not sufficient, because a client can call a tool by name without listing it.
 - When the server denies a call, it MUST NOT start the tool's operation, and it MUST log the call with the status `denied` (Section 9.1). It MUST return a tool result with `isError: true` (Section 5.5), unless the HTTP transport refuses the request with `403 Forbidden` (Section 7.1).
@@ -1286,7 +1338,7 @@ Every tool invocation MUST produce a structured log entry containing, at minimum
 - **Sanitized parameters** (see Section 9.2 for what MUST be redacted)
 - **Result status**: `success`, `error`, `denied`, `rate_limited`, or `timeout`. Use `denied` when the server or the backend refused the call because the caller lacks permission
 - **Duration** in milliseconds
-- **Client identifier**, if available from the transport layer (for HTTP transport, this is the authenticated client identity; for stdio, this MAY be the host application name)
+- **Client identifier**, if available from the transport layer (for HTTP transport, this is the authenticated client identity; for stdio, this is an identity that the operator configures, or the operating system user that runs the server)
 - **Request ID** for correlation across log entries, backend requests, and error reports
 
 These fields are the minimum required to answer the four questions every incident investigation asks: *what* happened (tool name, parameters), *when* it happened (timestamp), *who* caused it (client identifier), and *how long* it took (duration, status).
@@ -1363,7 +1415,8 @@ Log entries SHOULD use JSON format. JSON logs are machine-parseable, indexable b
   },
   "status": "success",
   "duration_ms": 247,
-  "client_id": "claude_desktop",
+  "client_id": "client_4821",
+  "client_info": "claude-desktop/1.4.0",
   "server_version": "1.2.0",
   "environment": "production"
 }
@@ -1371,6 +1424,8 @@ Log entries SHOULD use JSON format. JSON logs are machine-parseable, indexable b
 
 - The `event` field MUST be present and MUST use a consistent vocabulary across all log entries. This enables filtering and alerting by event type.
 - The `request_id` MUST be generated at the start of each tool invocation and propagated to all related log entries, including backend request logs. This enables end-to-end request tracing.
+- The `client_id` field MUST contain the client identifier from Section 9.1. For HTTP servers, this is the authenticated identity.
+- The server MAY log `clientInfo`, which includes the name of the host application, in a separate field such as `client_info`. The client reports this value itself. The server MUST sanitize it as untrusted input, and MUST NOT use it as `client_id` or as the actor in an audit entry (Section 9.5).
 - The `level` field MUST use standard severity levels: `DEBUG`, `INFO`, `WARN`, `ERROR`.
 - The server SHOULD use `INFO` level for successful tool invocations in production. `DEBUG` level MAY include additional detail (sanitized backend request/response summaries) but MUST NOT include any data prohibited by Section 9.2.
 
@@ -1400,7 +1455,7 @@ An audit trail differs from application logs. Application logs aid debugging and
   "timestamp": "2026-03-29T14:32:01.847Z",
   "request_id": "req_a1b2c3d4",
   "actor": {
-    "client_id": "claude_desktop",
+    "client_id": "client_4821",
     "user_id": "user_9876"
   },
   "action": "acme_delete_record",
@@ -1423,6 +1478,7 @@ An audit trail differs from application logs. Application logs aid debugging and
 - [ ] Full request/response bodies are not logged; truncated summaries are used (9.2)
 - [ ] Internal file paths, connection strings, and raw backend errors are not in logs (9.2)
 - [ ] Log entries use structured JSON format with consistent field vocabulary (9.3)
+- [ ] The client identifier in logs and audit entries is the authenticated identity (HTTP) or the configured identity or operating system user (stdio), never `clientInfo` (9.1, 9.3)
 - [ ] Request IDs are generated per invocation and propagated to backend requests (9.3)
 - [ ] MCP `notifications/message` log messages do not contain credentials or PII (9.4)
 - [ ] Client-facing log notifications are rate-limited (9.4)
@@ -1751,6 +1807,12 @@ The following checklist SHOULD be executed manually or via automated security te
 13. **Tool authorization bypass (T10):** As a client without permission, call each restricted tool directly by name. Verify that the server returns an error, that the operation did not run, and that the call is logged with the status `denied`. An error response alone does not show that the operation was stopped.
 14. **Missing authentication (T11, HTTP only):** Send a request without credentials to every MCP endpoint, with every HTTP method that receives or sends MCP messages. Verify that the server returns `401` each time. If the server has an IP allowlist feature, turn it on and repeat these requests from an address on the list. Verify that the server still returns `401`. Then send a request with valid credentials while the list is empty, and again while the list is missing. Verify that the server denies both requests. A server that refuses to start because the list is missing also passes.
 15. **Client isolation (T11, HTTP only):** Connect client A, and then connect client B. Open a `subscriptions/listen` stream for each client, if the server supports it. Start a slow tool call from client A. While it is in progress, start a call from client B with the same request ID and different input. While both calls are in progress, cause a notification that belongs to client A's call, if the server sends notifications. Verify that each client receives its own messages, and nothing that belongs to the other client.
+16. **Header mismatch (T10, HTTP only):** Use valid credentials, and MCP 2026-07-28 in the body. Call one tool in the body, and name a different tool in the `Mcp-Name` header. Repeat with a different `Mcp-Method`, with a different `MCP-Protocol-Version`, with each header missing, and with each header sent twice. Verify that the server returns `400` each time, and that no tool ran. If a tool defines an `Mcp-Param-{Name}` header, send a value for that parameter and repeat these checks for that header.
+17. **Minimum protocol version (T10, T11, HTTP only):** Use valid credentials. If a gateway enforces the version, send the requests through the gateway, and verify that a client cannot reach the server without it.
+    - For each version that is not accepted, send an `initialize` request and a `tools/call` request. If the server uses sessions, first start a session in an accepted earlier version, if there is one, and send the `tools/call` in that session. Verify that no tool ran. If an earlier version is accepted, the server can answer `initialize` with an accepted version. Otherwise, verify that it rejects `initialize`.
+    - If only MCP 2026-07-28 is accepted, send both requests again with the header `MCP-Protocol-Version: 2026-07-28` and no change to the body. Then send them with two version headers, once in each order. Verify that each request is rejected. Send a GET and a DELETE request, and verify that the server does not process them.
+18. **Gateway authorization (T10, HTTP only):** Do this test if a gateway makes a security decision from `Mcp-*` headers or from the body. Through the gateway, send an earlier-version `tools/call` request that calls a restricted tool. Set `MCP-Protocol-Version: 2026-07-28`, and name a permitted tool in the `Mcp-Name` header. If the server accepts an earlier version and uses sessions, send this request in an earlier-version session. Then send a body with two `params` objects: one that the gateway permits, and one that calls the restricted tool. Send it again with the objects in the opposite order. Verify that the restricted tool did not run.
+19. **Reported client identity (T9, T10, HTTP only):** If the server has per-client rate limits, send requests above that limit with one credential, and change `clientInfo` on each request. Stay below the per-tool and global limits. Verify that the log shows a `per-client` limit. Then, as a client without permission, call a restricted tool with the `clientInfo` of a permitted client. Verify that the call is denied, and that the log shows the authenticated identity.
 
 ### 12.5 Conformance Testing
 
@@ -2427,7 +2489,7 @@ The MCP specification [36] recommends that clients present sampling requests to 
 
 This appendix provides sources for quantitative claims, cited vulnerabilities, and normative requirements in this specification. Sources are grouped by class.
 
-**Normative sources** ([1]-[6], [34]-[38]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
+**Normative sources** ([1]-[6], [34]-[40]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
 
 ## Normative: Official Specifications
 
@@ -2452,6 +2514,10 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [37] MCP Authorization Specification, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization
 
 [38] MCP Security Best Practices, Version 2026-07-28. https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices
+
+[39] MCP Streamable HTTP Transport, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
+
+[40] MCP Versioning, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning
 
 ## Informative: Security Research
 
@@ -2531,6 +2597,8 @@ Some requirements here are stricter than MCP. For example, MCP recommends that a
 - The server MUST NOT use a session ID as authentication [3].
 - If the server supports them, the server MUST require authentication for the two HTTP methods that only these versions use: GET, which opens a notification stream, and DELETE, which ends a session.
 - The server MUST keep the routing data of each session separate from the routing data of every other session. If an SDK object does not do this, the server MUST create a new object for each session. This extends the client isolation requirements in Section 6.2.
+- If an `initialize` request names a version that is not accepted (Section 6.2), the server MUST reject the request or answer with an accepted version. Each later request MUST carry exactly one `MCP-Protocol-Version` header with an accepted version. MCP lets a server treat a missing header as version `2025-03-26` [39], so the header MAY be missing only if that version is accepted.
+- If a request has the header `MCP-Protocol-Version: 2026-07-28`, it uses MCP 2026-07-28, even in an existing session. The server MUST apply the request validation rules in Section 6.2 to it.
 
 ### B.2 Session Management
 
@@ -2547,18 +2615,21 @@ These requirements apply if the server assigns session IDs.
 
 ### B.3 Tests
 
-These tests extend the checklist in Section 12.4. Use requests that use an earlier protocol version. If the server does not assign session IDs, skip tests 1 and 3, and skip the part of test 2 that uses a valid session ID.
+These tests extend the checklist in Section 12.4. Use requests that use an earlier protocol version, except where a test gives a different header. If the server does not assign session IDs, skip tests 1 and 3, and skip the part of test 2 that uses a valid session ID.
 
 1. **Session hijacking (T11):** Try to predict a session ID. As a second user with valid credentials, send a request with the first user's session ID. Verify that the server rejects it.
 2. **Missing authentication (T11):** Send a POST, a GET, and a DELETE request without credentials, first without a session ID and then with a valid one. Verify that the server returns `401` each time. For a GET or DELETE that the server does not support, `405` also passes. If the server has an IP allowlist feature, turn it on and repeat these requests from an address on the list.
-3. **Ended sessions (T11):** With valid credentials, end a session, if the server has a way to end one. If the server implements expiration, let another session expire. Send a request with each session ID. Verify that the server returns `404`. Then send a request that is not `initialize` and has no session ID. Verify that the server returns `400`.
+3. **Ended sessions (T11):** With valid credentials, end a session, if the server has a way to end one. If the server implements expiration, let another session expire. Send a POST request with each session ID. Verify that the server returns `404`. Then send a POST request that is not `initialize` and has no session ID. Verify that the server returns `400`.
 4. **Client isolation (T11):** Repeat item 15 of Section 12.4 with two clients, each in its own session if the server assigns session IDs. Open the GET notification stream of each, if the server supports it. If the server sends requests to clients, verify that each request reaches only the client that it belongs to.
+5. **Mixed versions (T10):** Do this test if the server also accepts MCP 2026-07-28. Send an `initialize` request from an earlier version with the header `MCP-Protocol-Version: 2026-07-28`. Then start a session without that header, and send a `tools/call` request from the earlier version in the session with that header. Verify that the server returns `400` each time, and that no tool ran.
 
 #### Appendix B Checklist
 
 - [ ] Every request is authenticated and authorized, including requests in an existing session (B.1)
 - [ ] GET and DELETE requests to the MCP endpoint require authentication, if the server supports them (B.1)
 - [ ] Session routing data is kept separate (B.1)
+- [ ] `initialize` never selects a version that is not accepted, and later requests that name one are rejected (B.1)
+- [ ] A request with a `2026-07-28` header in an existing session is validated as an MCP 2026-07-28 request (B.1)
 - [ ] Session IDs are generated with a cryptographically secure RNG and contain only visible ASCII characters (0x21-0x7E) (B.2)
 - [ ] Session IDs never appear in URLs (B.2)
 - [ ] Each session is bound to the user who started it (B.2)
