@@ -78,7 +78,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] Per-tool rate limits implemented (recommended: 60 calls/minute/tool; SPEC 4.6)
 - [ ] Global rate limit implemented as safety backstop (recommended: 300 calls/minute; SPEC 4.6)
 - [ ] Rate limit error messages explicitly discourage LLM retry behavior (SPEC 4.6)
-- [ ] Each paid service that a tool uses has a hard spending limit and an alert below it (SPEC 4.6)
+- [ ] Each paid service that a tool uses has a hard spending limit and an alert below it. If the service has no hard limit, the server counts the cost and refuses calls above a limit (SPEC 4.6)
 
 **Logging**
 

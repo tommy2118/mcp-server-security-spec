@@ -741,7 +741,7 @@ This phrasing works because it: (1) tells the LLM the failure is not due to bad 
 - [ ] Per-tool, per-client, and global rate limits are implemented (4.6)
 - [ ] Per-client rate limits use the authenticated identity, not `clientInfo` (4.6)
 - [ ] Rate limit error messages explicitly discourage LLM retry behavior (4.6)
-- [ ] Each paid service that a tool uses has a hard spending limit and an alert below it (4.6)
+- [ ] Each paid service that a tool uses has a hard spending limit and an alert below it. If the service has no hard limit, the server counts the cost and refuses calls above a limit (4.6)
 
 ---
 
