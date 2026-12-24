@@ -106,7 +106,11 @@ This matrix maps official MCP specification requirements (version 2026-07-28, an
 | Resource URI validation | MCP Spec: Resources | 16.1 | N/A | Required if server exposes resources. Validate scheme, syntax, and reject path traversal. |
 | Prompt input validation | MCP Spec: Prompts | 16.2 | N/A | Required if server exposes prompts. Sanitize dynamic arguments and audit for injection patterns. |
 | Elicitation: no sensitive data in form mode | MCP Spec: Elicitation | 16.3 | N/A | Required if server uses elicitation. Sensitive data collection must use URL mode, not form mode. |
-| Sampling: human-in-the-loop | MCP Spec: Sampling | 16.4 | N/A | Required if server uses sampling. Sampling requests must have iteration limits and user oversight. |
+| Elicitation: verify that the user who completes the flow is the user who started it | MCP Spec: Elicitation | 16.3 | N/A | Required if server uses URL mode. This specification adds its own checks for the return from a third party and for the sign-in. |
+| Elicitation: no sensitive information in the URL, and no access from the URL alone | MCP Spec: Elicitation | 16.3 | N/A | Required if server uses URL mode. |
+| Elicitation: bind each request to the client and user identity | MCP Spec: Elicitation | 16.3 | N/A | Required if server uses elicitation. |
+| Do not adopt deprecated features (sampling, protocol logging) | MCP Spec: Deprecated Features | 9.4, 16.4 | Not assessed | MCP says that new implementations SHOULD NOT adopt them. |
+| Sampling: human-in-the-loop | MCP Spec: Sampling | 16.4 | N/A | Deprecated in MCP 2026-07-28. Applies if server uses sampling. Sampling requests should have iteration limits and user oversight. |
 
 ---
 
