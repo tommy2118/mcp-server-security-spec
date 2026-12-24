@@ -138,12 +138,15 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] Client tokens are never forwarded to backend APIs (7.6.3)
 - [ ] Proxy servers implement per-client consent registry (7.6.4)
 - [ ] Consent cookies use __Host- prefix with Secure/HttpOnly/SameSite=Lax (7.6.4)
-- [ ] Proxy servers match each `redirect_uri` exactly, and accept a third party's return only from the same browser (7.6.4)
+- [ ] Proxy servers bind each approval to the client, `redirect_uri`, and scopes on the page (7.6.4)
+- [ ] Proxy servers match each `redirect_uri` exactly, except for the port of a loopback address, and accept a third party's return only from the same browser (7.6.4)
 - [ ] Third-party credentials do not transit through the MCP client (7.6.5)
 - [ ] User identity is verified for third-party auth flows (7.6.5)
+- [ ] A server that uses more than one third-party authorization server prevents mix-up attacks (7.6.5)
 - [ ] Protected Resource Metadata (RFC 9728) is published and clients can find it, if the server uses OAuth (7.6.7)
-- [ ] New servers do not use dynamic client registration, which is deprecated (7.6.8)
-- [ ] Requests for client metadata documents meet the SSRF rules, and client details are untrusted input (7.6.8)
+- [ ] New servers do not use dynamic client registration, which is deprecated, unless there is a documented reason (7.6.8)
+- [ ] The consent page shows the host of the `redirect_uri`, and redirect URIs use HTTPS, `localhost`, or a loopback address (7.6.8)
+- [ ] Requests for client metadata documents meet the SSRF rules, client details are untrusted input, and a document that is not valid stops the authorization (7.6.8)
 
 ---
 
