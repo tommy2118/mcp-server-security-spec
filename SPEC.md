@@ -464,8 +464,8 @@ Least privilege limits the blast radius of every threat in the catalog. If the s
 
 #### Section 2 Checklist
 
-- [ ] The server implements the thin adapter pattern: no business logic and no domain validation, or the server has no backend (2.1)
-- [ ] Each check in the Section 2.1 table has the owner that the table names, or the server has no backend and owns them all (2.1)
+- [ ] The server implements the thin adapter pattern: no business logic and no domain validation, except a documented exception (3.2), or the server has no backend (2.1)
+- [ ] Each check in the Section 2.1 table has the owner that the table names, except a documented exception (3.2) or the transition to per-user authorization (7.4), or the server has no backend and owns them all (2.1)
 - [ ] All tools are stateless --- class methods or pure functions with no mutable instance state (2.2)
 - [ ] No credentials, sessions, or authorization decisions are cached in server memory (2.2)
 - [ ] State that the server encodes in opaque tokens is integrity-protected, unless a changed token can only cause a failed request or return data that the caller can already request, and tokens that fail verification are rejected (2.2)
