@@ -162,7 +162,7 @@ As Simon Willison articulated: the core vulnerability is mixing tools that perfo
 
 - **CVE-2026-21852: Claude Code API Key Exfiltration.** A settings file in a malicious repository could set `ANTHROPIC_BASE_URL` to an endpoint the attacker controls. Claude Code then sent API requests, which could include the user's API key, *before* it showed the trust dialog. This is malicious configuration, not injected instructions, but it shows that untrusted repository content can act before the user consents. A related flaw, CVE-2025-59536, let a project execute code before the user accepted the same dialog. [14]
 - **Supabase/Cursor Demonstration (General Analysis, 2025).** Researchers put instructions in the text of a support ticket, in a test project with dummy data. When a developer used Cursor with the Supabase MCP server to review the tickets, the LLM followed the instructions. It read the `integration_tokens` table and wrote the contents into the ticket, where the attacker could read them. The report describes a demonstration, not an attack on a real customer. [15]
-- **WhatsApp MCP Demonstration (Invariant Labs, 2025).** Demonstrated that one injected WhatsApp message could cause an agent with a trusted WhatsApp MCP server to leak the user's contacts. In a related experiment, the stolen data was placed far to the right in the outgoing message, where the confirmation dialog did not show it without scrolling. https://invariantlabs.ai/blog/whatsapp-mcp-exploited
+- **WhatsApp MCP Demonstration (Invariant Labs, 2025).** Demonstrated that one injected WhatsApp message could cause an agent with a trusted WhatsApp MCP server to leak the user's contacts. In a related experiment, the stolen data was placed far to the right in the outgoing message, where the confirmation dialog did not show it without scrolling. https://invariantlabs.ai/blog/whatsapp-mcp-exploited [58]
 
 ### Impact
 
@@ -176,10 +176,12 @@ As Simon Willison articulated: the core vulnerability is mixing tools that perfo
 |---|---|
 | Treat all data returned from external APIs as untrusted content | Section 5.4 |
 | Prefer read-only tools; avoid mutations unless strictly necessary | Section 7.3 |
-| Do not expose tools that combine reading untrusted content with performing actions in a single flow | No SPEC.md requirement |
+| Do not let untrusted content choose where a tool sends data | Section 7.3 |
+| Limit where external-send tools can send data, and require a person's approval for other destinations | Section 7.3 |
+| Do not give one session private data, untrusted content, and an external-send tool without approval of each send | Section 7.3 |
 | Strip HTML comments and known injection patterns from returned content where feasible | Section 5.2, 5.4 |
 | Limit tool output size to reduce injection surface area | Section 5.3 |
-| Apply human-in-the-loop confirmation for any destructive or external-facing actions | Section 7.3 |
+| Require additional authorization for destructive actions, such as a person's approval. A tool parameter is not an approval | Section 7.3 |
 
 ### Thin Adapter Status
 

@@ -11,6 +11,9 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 - Added T13 to T16 to the threat catalog in SPEC.md 1.2, which stopped at T12. THREAT_MODEL.md already described them
 - Added IP ranges to SPEC.md 8.1 and its sample: IPv4 ranges that are not public [55], IPv4 multicast, all IPv6 addresses outside `2000::/3`, four IPv6 ranges inside it [56], and an Azure platform address [57]. The old sample accepted, for example, the metadata address inside a NAT64 address
 - Added a rule to SPEC.md 14.2: a credential that the server reads after startup passes the startup checks before use
+- Added rules for external-send tools to SPEC.md 7.3 (T2). The server checks each destination against the operator's list, and sends elsewhere only with a person's approval for that exact call. Without a list, the tool is off by default. The check comes before any DNS lookup, because a host name can carry data
+- Added rules for an approval by a person to SPEC.md 7.3. The new reference [58] shows a confirmation dialog that hid stolen data
+- Added audit entries for external sends to SPEC.md 9.5, and manual security test 28 to SPEC.md 12.4
 - Added specs for the backend connection and startup validation samples. Faraday is now a development dependency
 
 ### Changed
@@ -22,6 +25,12 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 - Resolved a contradiction between the rotation rules in SPEC.md 7.2, 7.5, 14.1, and 14.2. An operator can replace a credential without a code change or an image rebuild, and a rolling restart is acceptable. Section 14.2 has the full rule. This is now a MUST in 7.5, which said SHOULD. Sections 2.2, 2.3, 7.1, 10.1, and 15.1 now permit what Sections 7.2 and 7.5 already permitted
 - Changed the backend connection sample in SPEC.md 7.2 to set the key on each request. The old sample kept the key until a restart. A request that the backend refuses now raises an error, and the error does not contain the key
 - Changed the startup validation sample in SPEC.md 7.2 to refuse a key that contains a control character. An HTTP library can show such a key in its error
+- Changed SPEC.md 7.3: a tool parameter no longer counts as a confirmation, also for destructive tools, because the model can fill it in
+- Changed SPEC.md 8.2: an approval by a person can replace the hostname allowlist check for one URL. It does not replace the address checks in 8.1
+- Changed SPEC.md 2.2 to permit a record of an approval, if the backend cannot keep it
+- Changed SPEC.md 4.3: `openWorldHint` is `true` for each external-send tool. Changed SPEC.md 9.1: `denied` also covers a missing approval
+- Corrected a row in COMPLIANCE_MATRIX.md. MCP says that clients SHOULD prompt for confirmation, and the row said that tools MUST
+- Changed SPEC.md 16.3: an elicitation answer can be an approval only if the operator has verified the clients
 - Changed SPEC.md 3.4 to point to the ranges in 8.1. The two lists were different
 - Changed the path sample in THREAT_MODEL.md T6 to refuse a path that is not a readable file. The old sample returned the server's full path in an error
 - Changed the rate limit in THREAT_MODEL.md T9 from 10 to 60 calls per minute, to match SPEC.md 4.6
