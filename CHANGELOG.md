@@ -9,6 +9,9 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 ### Added
 
 - Added T13 to T16 to the threat catalog in SPEC.md 1.2, which stopped at T12. THREAT_MODEL.md already described them
+- Added IP ranges to SPEC.md 8.1 and its sample: IPv4 ranges that are not public [55], IPv4 multicast, all IPv6 addresses outside `2000::/3`, four IPv6 ranges inside it [56], and an Azure platform address [57]. The old sample accepted, for example, the metadata address inside a NAT64 address
+- Added a rule to SPEC.md 14.2: a credential that the server reads after startup passes the startup checks before use
+- Added specs for the backend connection and startup validation samples. Faraday is now a development dependency
 
 ### Changed
 
@@ -16,6 +19,11 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 - Added rules to SPEC.md 3.2: the server returns a backend refusal as a tool execution error, and does not report success or try the operation in a different way. If the backend cannot make a necessary check, the server makes it or does not offer the operation
 - Changed two T10 mitigations in THREAT_MODEL.md that told the server to decide which data a user can access. SPEC.md 7.4 gives that decision to the backend
 - Corrected the SPEC.md section numbers in the THREAT_MODEL.md mitigation tables. Mitigations that no section requires now say so
+- Resolved a contradiction between the rotation rules in SPEC.md 7.2, 7.5, 14.1, and 14.2. An operator can replace a credential without a code change or an image rebuild, and a rolling restart is acceptable. Section 14.2 has the full rule. This is now a MUST in 7.5, which said SHOULD. Sections 2.2, 2.3, 7.1, 10.1, and 15.1 now permit what Sections 7.2 and 7.5 already permitted
+- Changed the backend connection sample in SPEC.md 7.2 to set the key on each request. The old sample kept the key until a restart. A request that the backend refuses now raises an error, and the error does not contain the key
+- Changed the startup validation sample in SPEC.md 7.2 to refuse a key that contains a control character. An HTTP library can show such a key in its error
+- Changed SPEC.md 3.4 to point to the ranges in 8.1. The two lists were different
+- Changed the path sample in THREAT_MODEL.md T6 to refuse a path that is not a readable file. The old sample returned the server's full path in an error
 - Changed the rate limit in THREAT_MODEL.md T9 from 10 to 60 calls per minute, to match SPEC.md 4.6
 
 ### Removed

@@ -88,7 +88,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 
 **Credential Management**
 
-- [ ] Credentials stored in environment variables, not in source code (SPEC 7.1, 7.5)
+- [ ] Credentials stored in environment variables or a secrets manager, not in source code (SPEC 7.1, 7.5)
 - [ ] Credentials validated at startup; server refuses to start if missing (SPEC 7.2)
 - [ ] Development credentials blocked in production (SPEC 7.2)
 - [ ] HTTPS required for all backend calls in production (SPEC 8.3)
@@ -100,7 +100,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] No shell execution, no eval, no direct DB access (unless server's explicit purpose; SPEC 2.3)
 - [ ] Single outbound integration mechanism, or multiple paths independently validated and audited (SPEC 2.3)
 - [ ] All tools are stateless: class methods or pure functions, no mutable instance state (SPEC 2.2)
-- [ ] No credentials, sessions, or authorization decisions cached in server memory (SPEC 2.2)
+- [ ] No credentials, sessions, or authorization decisions cached in server memory, except the server's own backend credential for a documented short interval, or its access token until it expires (SPEC 2.2)
 - [ ] State encoded in opaque tokens is integrity-protected, unless a changed token can only cause a failed request or return data that the caller can already request (SPEC 2.2)
 - [ ] `requestState` that affects authorization, resource access, or business logic is integrity-protected and bound to the user, a short expiry, and the original request, and the server checks all three on each retry (SPEC 2.2)
 - [ ] A retry with no `requestState` does not continue an operation, and each retry checks permission again (SPEC 2.2)
@@ -110,7 +110,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 **SSRF Protection (if any tool accepts URLs)**
 
 - [ ] URL scheme validated (HTTPS required by default; SPEC 3.4)
-- [ ] Resolved IP checked against private range blocklist (SPEC 3.4, 8.1)
+- [ ] Resolved IP checked against the blocked ranges (SPEC 3.4, 8.1)
 - [ ] Cloud metadata endpoints blocked (169.254.169.254, metadata.google.internal; SPEC 3.4)
 - [ ] Localhost variants blocked (SPEC 3.4)
 - [ ] IP re-validated after following redirects (SPEC 8.1)
@@ -217,6 +217,6 @@ Copy this checklist into your project's issue tracker or planning document at th
 
 - [ ] Monitoring and alerting configured
 - [ ] Incident response procedure documented
-- [ ] Key rotation procedure documented and tested (SPEC 7.2)
+- [ ] Key rotation procedure documented and tested, with no code change or image rebuild (SPEC 14.2)
 - [ ] Dependency vulnerability scan is clean (SPEC 11.3)
 - [ ] Backend enforces its own authorization independently of the MCP server (SPEC 2.4, Layer 4)

@@ -393,7 +393,7 @@ A second vector is **client registration**. With Client ID Metadata Documents, t
 | Mitigation | SPEC.md Reference |
 |---|---|
 | Validate all URLs against an allowlist of permitted hosts/schemes | Section 3.4, 8.2 |
-| Block requests to private IP ranges (RFC 1918), link-local (169.254.x.x), and loopback (127.x.x.x) | Section 3.4, 8.1 |
+| Block requests to addresses that are not public, which include private (RFC 1918), shared, link-local, loopback, NAT64, 6to4, and Teredo addresses | Section 3.4, 8.1 |
 | Block requests to cloud metadata endpoints by IP and by hostname | Section 3.4, 8.1 |
 | Resolve DNS before making requests and re-validate the resolved IP (defeats DNS rebinding) | Section 3.4, 8.1 |
 | Use an HTTP client that does not follow redirects, or validate redirect targets | Section 3.4 |
@@ -405,7 +405,7 @@ A second vector is **client registration**. With Client ID Metadata Documents, t
 
 **MITIGATED.** A well-implemented thin adapter includes a URL validation module that:
 
-- Blocks requests to private IP ranges (10.x.x.x, 172.16-31.x.x, 192.168.x.x).
+- Blocks requests to addresses that are not public (SPEC.md Section 8.1), which include private IP ranges (10.x.x.x, 172.16-31.x.x, 192.168.x.x).
 - Blocks requests to link-local addresses (169.254.x.x), including the cloud metadata endpoint.
 - Blocks requests to localhost/loopback (127.x.x.x, ::1).
 - Validates URL scheme (HTTPS only in production).
@@ -465,7 +465,15 @@ def call(file_path:)
     raise AccessDenied, "Access denied: path is outside the allowed directory or cannot be resolved"
   end
 
-  { content: File.read(full_path) }
+  # A folder, a named pipe, or a failed read. The system's own error would show the full path
+  content = begin
+    File.read(full_path) if File.file?(full_path)
+  rescue SystemCallError
+    nil
+  end
+  raise AccessDenied, "Access denied: path is not a readable file" unless content
+
+  { content: content }
 end
 ```
 
@@ -490,6 +498,7 @@ end
 | Validate that the resolved path is the allowed base directory or inside it. A plain string-prefix check also accepts a sibling such as `/projects-secret` | Section 3.5, 15.4 |
 | Use an allowlist of permitted directories rather than a blocklist of disallowed patterns | Section 15.4 |
 | Never pass user-supplied paths directly to file operations | Section 3.5, 15.4 |
+| Refuse a path that is not a regular file, and do not return the system's own error, which can contain the full path | Section 5.1 |
 
 ### Thin Adapter Status
 

@@ -1,3 +1,5 @@
+require "timeout"
+
 RSpec.describe "THREAT_MODEL.md section 6 path traversal mitigation" do
   include_context "with a temporary root"
 
@@ -35,5 +37,33 @@ RSpec.describe "THREAT_MODEL.md section 6 path traversal mitigation" do
     File.symlink(write_file("outside", "key"), File.join(root, "link"))
 
     expect { tool.call(file_path: "link") }.to raise_error(StandardError, refusal)
+  end
+
+  describe "a path inside the root that is not a readable file" do
+    let(:refusal) { "Access denied: path is not a readable file" }
+
+    it "rejects the root itself, without naming the server's path" do
+      expect { tool.call(file_path: ".") }.to raise_error(StandardError, refusal)
+    end
+
+    it "rejects a folder, without naming the server's path" do
+      Dir.mkdir(File.join(root, "lessons"))
+
+      expect { tool.call(file_path: "lessons") }.to raise_error(StandardError, refusal)
+    end
+
+    it "rejects a named pipe, which would make the read wait" do
+      File.mkfifo(File.join(root, "pipe"))
+
+      expect { Timeout.timeout(2) { tool.call(file_path: "pipe") } }.to raise_error(StandardError, refusal)
+    end
+
+    it "rejects a file that the server has no permission to read, without naming the server's path" do
+      path = write_file("data", "private.txt")
+      File.chmod(0o000, path)
+      skip "This user can read every file" if File.readable?(path)
+
+      expect { tool.call(file_path: "private.txt") }.to raise_error(StandardError, refusal)
+    end
   end
 end
