@@ -100,7 +100,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] No shell execution, no eval, no direct DB access (unless server's explicit purpose; SPEC 2.3)
 - [ ] Single outbound integration mechanism, or multiple paths independently validated and audited (SPEC 2.3)
 - [ ] All tools are stateless: class methods or pure functions, no mutable instance state (SPEC 2.2)
-- [ ] No credentials, sessions, or authorization decisions cached in server memory, except the server's own backend key for a documented short interval (SPEC 2.2)
+- [ ] No credentials, sessions, or authorization decisions cached in server memory, except the server's own backend credential for a documented short interval, or its access token until it expires (SPEC 2.2)
 - [ ] State encoded in opaque tokens is integrity-protected, unless a changed token can only cause a failed request or return data that the caller can already request (SPEC 2.2)
 - [ ] `requestState` that affects authorization, resource access, or business logic is integrity-protected and bound to the user, a short expiry, and the original request, and the server checks all three on each retry (SPEC 2.2)
 - [ ] A retry with no `requestState` does not continue an operation, and each retry checks permission again (SPEC 2.2)

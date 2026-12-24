@@ -248,7 +248,7 @@ Tools MUST be implemented as stateless operations.
 Concretely:
 
 - Tools MUST be implemented as pure functions or class methods with no mutable instance state. The server MUST NOT store tool execution context in instance variables, class variables, or global state between requests.
-- The server MUST NOT cache credentials, user sessions, or authorization decisions in memory across requests. Each tool invocation MUST authenticate to the backend independently or use a connection-scoped credential provided by the transport layer. One exception applies to the server's own backend key: the server MAY hold it for a documented short interval, so that it does not ask a secrets manager on each request (Section 14.2).
+- The server MUST NOT cache credentials, user sessions, or authorization decisions in memory across requests. Each tool invocation MUST authenticate to the backend independently or use a connection-scoped credential provided by the transport layer. One exception applies to the server's own backend credential. The server MAY hold it for a documented short interval, so that it does not ask a secrets manager on each request (Section 14.2). It MAY hold its own short-lived access token until the token expires (Section 7.2).
 - If state is needed across tool invocations (e.g., pagination cursors, workflow progress), it MUST be delegated to the backend or encoded in opaque tokens that the client passes back on subsequent calls. The server MUST NOT be the system of record for any state.
 - The server MUST treat an opaque token as untrusted input when the client passes it back. If the server encodes state in a token, it MUST protect the integrity of the token (e.g., with an HMAC or authenticated encryption). The server MAY omit this protection only when a changed token can do no more than cause a failed request, or return data that the caller can already request directly (e.g., another page of the same authorized list). It MUST reject a token that fails verification. If the token is a tool argument, the rejection is a tool execution error (Section 5.5). If the token is the `cursor` of an MCP list request (e.g., `tools/list`), the rejection is a `-32602` protocol error. This is a requirement of this specification for every opaque token. MCP 2026-07-28 has a similar rule for its `requestState` field [35], where only the failed-request exception applies. The rules for that field are below.
 
@@ -467,7 +467,7 @@ Least privilege limits the blast radius of every threat in the catalog. If the s
 - [ ] The server implements the thin adapter pattern: no business logic and no domain validation, except a documented exception (3.2), or the server has no backend (2.1)
 - [ ] Each check in the Section 2.1 table has the owner that the table names, except a documented exception (3.2) or the transition to per-user authorization (7.4), or the server has no backend and owns them all (2.1)
 - [ ] All tools are stateless --- class methods or pure functions with no mutable instance state (2.2)
-- [ ] No credentials, sessions, or authorization decisions are cached in server memory, except the server's own backend key for a documented short interval (2.2)
+- [ ] No credentials, sessions, or authorization decisions are cached in server memory, except the server's own backend credential for a documented short interval, or its access token until it expires (2.2)
 - [ ] State that the server encodes in opaque tokens is integrity-protected, unless a changed token can only cause a failed request or return data that the caller can already request, and tokens that fail verification are rejected (2.2)
 - [ ] If `requestState` affects authorization, resource access, or business logic, it is integrity-protected and bound to the user, a short expiry, and the original request, and the server checks all three on each retry (2.2)
 - [ ] A retry with no `requestState` does not continue an operation, and each retry checks permission again (2.2)
@@ -1073,7 +1073,7 @@ A typical pattern is authenticating to the backend API via an `X-Api-Key` header
 
 - Backend API keys MUST come from environment variables or a secrets manager (Section 7.5), never from source code, configuration files committed to version control, or container images.
 - Backend credentials SHOULD be scoped to the minimum permissions required for the server's tools (per Section 2.5). If the server only needs read access, the API key MUST NOT grant write access.
-- An operator MUST be able to replace a backend credential without a code change or an image rebuild. Section 14.2 has the full rule. The server MUST NOT put the credential in a connection that it keeps, because the old value then stays in use.
+- An operator MUST be able to replace a backend credential without a code change or an image rebuild. Section 14.2 has the full rule. A kept HTTP client MUST NOT hold the credential, because the old value then stays in use. The server sets the credential on each request. A connection that authenticates when it opens, such as a database connection, MUST be closed and opened again when the credential changes. A restart does this.
 - The server SHOULD use short-lived tokens when the backend supports them (e.g., OAuth client credentials flow with 1-hour token lifetime) rather than long-lived API keys.
 - The server MUST validate that required credentials are present at startup and MUST fail fast with a clear error if any are missing. A server that starts without credentials and fails on the first tool call is harder to diagnose and may expose error details to the LLM.
 - The server SHOULD validate that credentials are not obviously invalid at startup (e.g., placeholder values, development keys in production). A `validate_configuration!` method that blocks development API keys from running in production is a pattern that SHOULD be adopted by all MCP servers.
@@ -1086,6 +1086,9 @@ module MyMcp
     def validate_configuration!
       # Fail fast if credentials are missing
       raise ConfigurationError, "BACKEND_API_KEY is required" if api_key.nil? || api_key.empty?
+
+      # An HTTP library can show the whole key in its error for a line break
+      raise ConfigurationError, "BACKEND_API_KEY contains a control character" if api_key.match?(/[[:cntrl:]]/)
 
       # Block dev keys in production
       if production? && api_key.start_with?("dev-")
@@ -1120,6 +1123,8 @@ module MyMcp
     def self.connection
       @connection ||= Faraday.new(url: MyMcp.configuration.backend_url) do |f|
         f.request :json
+        # A refused request raises. Without include_request: false, the error holds the key
+        f.response :raise_error, include_request: false
         f.response :json
         f.options.timeout = 30
         f.options.open_timeout = 10
@@ -1339,7 +1344,7 @@ If a server accepts dynamic registration, it MUST limit the rate of registration
 - [ ] IP allowlist (if supported): an empty or missing list denies all requests, and only an explicit setting turns the feature off (7.1)
 - [ ] Backend API keys are stored in environment variables or a secrets manager (7.2)
 - [ ] Backend credentials are scoped to minimum required permissions (7.2)
-- [ ] Backend credentials can be replaced without a code change or an image rebuild, and no kept connection holds one (7.2)
+- [ ] Backend credentials can be replaced without a code change or an image rebuild, and no kept HTTP client holds one (7.2)
 - [ ] The server validates credential presence at startup and fails fast if missing (7.2)
 - [ ] Development credentials are blocked in production (7.2)
 - [ ] Tools are classified by risk level (read, create, update, delete, transition) (7.3)
@@ -1395,10 +1400,12 @@ In MCP servers, SSRF risk arises when tool parameters contain URLs or hostnames 
   - IPv4 ranges that are not public [55]: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.88.99.0/24`, `192.168.0.0/16`, `198.18.0.0/15`, `198.51.100.0/24`, `203.0.113.0/24`, and `240.0.0.0/4`. They include the metadata addresses `169.254.169.254` and `100.100.100.200` (Alibaba Cloud).
   - IPv4 multicast: `224.0.0.0/4`
   - `168.63.129.16/32`, a public address that reaches Azure platform services from inside a virtual machine [57]
-  - All IPv6 addresses outside `2000::/3`. They include loopback, link-local, unique local, and multicast addresses, and the NAT64 ranges, whose addresses contain an IPv4 address.
+  - All IPv6 addresses outside `2000::/3`. They include loopback, link-local, unique local, and multicast addresses, and the two reserved NAT64 ranges, whose addresses contain an IPv4 address.
   - IPv6 ranges inside `2000::/3` that are not public or that can contain an IPv4 address [56]: `2001::/23`, `2001:db8::/32`, `2002::/16`, and `3fff::/20`
 
-  A resolver that uses DNS64 also gives a `64:ff9b::/96` address for a public host that has only IPv4. These rules block that host. On such a network, the server MAY check the IPv4 address inside a `64:ff9b::/96` address against the IPv4 ranges instead.
+  Some of these ranges contain a few public addresses. The rule blocks those addresses too.
+
+  A resolver that uses DNS64 also gives a `64:ff9b::/96` address for a public host that has only IPv4. These rules block that host. On such a network, the server MAY check the IPv4 address inside a `64:ff9b::/96` address instead. It MUST check that address against all the IPv4 ranges above, which include multicast and `168.63.129.16/32`. If the network uses its own NAT64 prefix, the server MUST also block that prefix.
 
 - The server MUST re-validate the resolved IP address after following HTTP redirects. An attacker can host an allowed URL that redirects to an internal IP address (DNS rebinding). The server MUST resolve and validate the IP at each redirect hop.
 - The server SHOULD use a dedicated HTTP client with a connection hook that performs IP validation before the TCP connection is established. This prevents time-of-check-to-time-of-use (TOCTOU) race conditions between DNS resolution and connection.
@@ -1431,7 +1438,7 @@ module MyMcp
       IPAddr.new("203.0.113.0/24"),
       IPAddr.new("224.0.0.0/4"),
       IPAddr.new("240.0.0.0/4"),
-      # Everything outside 2000::/3, the only public IPv6 range
+      # Everything outside 2000::/3, the range that public IPv6 hosts use
       IPAddr.new("::/3"),
       IPAddr.new("4000::/2"),
       IPAddr.new("8000::/1"),
@@ -2296,7 +2303,7 @@ Credential rotation is a matter of when, not if. Keys leak. Employees leave. Dep
 
 - An operator MUST be able to replace a backend credential without a code change or an image rebuild.
 - For a shared HTTP server, the replacement MUST NOT cause downtime. A rolling restart is acceptable. The old and new credentials SHOULD both be valid until each instance uses the new one. If the backend permits only one valid credential, the operator MUST document the expected failures.
-- A change that is made outside a process does not change the environment variables of that running process. To use a new credential without a restart, the server reads it from a secrets manager or from a file that the secrets manager mounts (Section 7.5). It reads the value for each request, or at a documented short interval.
+- A change that is made outside a process does not change the environment variables of that running process. To use a new credential without a restart, the server reads it from a secrets manager or from a file that the secrets manager mounts (Section 7.5). It reads the value for each request, or at a documented short interval. A file often ends with a line break, so the server removes that line break when it reads the value.
 - A stdio server uses the new credential when its client starts it again.
 - The server MUST apply the startup checks in Sections 7.2 and 10.2 to each credential that it reads later. If a value fails a check, the server MUST NOT send it. The server refuses the request, or continues to use the last valid value until the interval ends.
 - The rotation procedure MUST be documented and tested. "Documented" means written steps that anyone on the team can follow. "Tested" means the procedure has been executed at least once in a non-production environment to verify it works. An untested rotation procedure is not a procedure --- it is a hope.
@@ -2312,7 +2319,8 @@ Credential rotation is a matter of when, not if. Keys leak. Employees leave. Dep
 1. Generate new credential in the backend system
 2. Add new credential to secrets manager alongside old credential
 3. Update MCP server's environment or secrets manager to use new credential
-4. Restart each instance in turn, or confirm that each instance has read new credential
+4. HTTP server: restart each instance in turn, or confirm that each instance has read new credential.
+   Stdio server: tell users to restart their clients, and wait for the documented period
 5. Verify server operates correctly with new credential
 6. Remove old credential from secrets manager
 7. Revoke old credential in the backend system
@@ -2320,11 +2328,11 @@ Credential rotation is a matter of when, not if. Keys leak. Employees leave. Dep
 ### Emergency Rotation
 1. Generate new credential in the backend system
 2. Update MCP server's environment or secrets manager to use new credential immediately
-3. Restart each instance, or confirm that each instance has read new credential
+3. HTTP server: copy the logs of each instance to immutable storage, then restart it, or confirm that it has read new credential.
+   Stdio server: do not wait. Tell users to restart their clients, and go to step 4
 4. Revoke old credential in the backend system immediately
 5. Verify server operates correctly with new credential
-6. Preserve logs from the incident window
-7. Begin incident response procedure (Section 14.1)
+6. Begin incident response procedure (Section 14.1)
 ```
 
 ### 14.3 Monitoring and Alerting

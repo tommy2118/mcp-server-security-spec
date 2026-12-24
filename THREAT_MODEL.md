@@ -393,7 +393,7 @@ A second vector is **client registration**. With Client ID Metadata Documents, t
 | Mitigation | SPEC.md Reference |
 |---|---|
 | Validate all URLs against an allowlist of permitted hosts/schemes | Section 3.4, 8.2 |
-| Block requests to addresses that are not public, which include private (RFC 1918), shared, link-local, loopback, and IPv6 addresses that contain an IPv4 address | Section 3.4, 8.1 |
+| Block requests to addresses that are not public, which include private (RFC 1918), shared, link-local, loopback, NAT64, 6to4, and Teredo addresses | Section 3.4, 8.1 |
 | Block requests to cloud metadata endpoints by IP and by hostname | Section 3.4, 8.1 |
 | Resolve DNS before making requests and re-validate the resolved IP (defeats DNS rebinding) | Section 3.4, 8.1 |
 | Use an HTTP client that does not follow redirects, or validate redirect targets | Section 3.4 |

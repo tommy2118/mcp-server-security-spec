@@ -69,7 +69,7 @@ If you're building a new MCP server, start with:
 
 ## Checking the Samples
 
-RSpec runs the backend connection, URL validation, log sanitization, path validation, and command execution samples from the text of SPEC.md, and the path traversal and command injection mitigations from the text of THREAT_MODEL.md. This needs Ruby 3.4 or later.
+RSpec runs the startup validation, backend connection, URL validation, log sanitization, path validation, and command execution samples from the text of SPEC.md, and the path traversal and command injection mitigations from the text of THREAT_MODEL.md. This needs Ruby 3.4 or later.
 
 ```bash
 bundle install
