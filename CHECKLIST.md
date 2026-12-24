@@ -119,6 +119,13 @@ Copy this checklist into your project's issue tracker or planning document at th
 
 - [ ] Every endpoint and method that receives or sends MCP messages requires authentication (7.1)
 - [ ] No earlier request or session ID establishes identity or permissions (6.2)
+- [ ] A request that uses MCP 2026-07-28 is rejected when a required header is missing, repeated, or different from the body (6.2)
+- [ ] A gateway that makes a security decision denies by default, and permits only values that it finds and recognizes (6.2)
+- [ ] A gateway that authorizes from `Mcp-Method` or `Mcp-Name` rejects each request that does not name MCP 2026-07-28 in both the header and the body (6.2)
+- [ ] A gateway reads tool parameters from the body, and rejects duplicate keys and keys that differ only in letter case from another key or from an expected key, before it makes a security decision (6.2)
+- [ ] The accepted protocol versions are an explicit decision, and no operation runs in any other version (6.2)
+- [ ] If a gateway enforces the minimum version or makes another security decision, clients cannot reach the server without it (6.2)
+- [ ] Rate limits, permissions, and audit entries do not use `clientInfo` as the client's identity (4.6, 7.3, 9.3)
 - [ ] If the server accepts a protocol version earlier than MCP 2026-07-28, it meets SPEC.md Appendix B
 - [ ] IP allowlist (if supported): an empty or missing list denies all requests, and only an explicit setting turns the feature off (7.1)
 - [ ] Routing data is kept separate, so that concurrent clients never receive each other's messages (6.2)
