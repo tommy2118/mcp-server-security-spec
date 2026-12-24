@@ -397,7 +397,7 @@ A second vector is **client registration**. With Client ID Metadata Documents, t
 | Use an HTTP client that does not follow redirects, or validate redirect targets | Section 3.3 |
 | Restrict outbound requests to HTTPS only | Section 3.3 |
 | Apply the SSRF rules to client metadata documents and to the URLs in them | Section 7.6.8 |
-| Do not open network addresses from `$ref` or `$schema` in a tool schema | Section 3.1 |
+| Do not open addresses from `$schema`, network addresses from `$ref` by default, or local files from a tool schema that the server did not write | Section 3.1 |
 
 ### Thin Adapter Status
 

@@ -18,6 +18,7 @@ This matrix maps official MCP specification requirements (version 2026-07-28, an
 | Sanitize tool outputs | MCP Spec: Security | 5.1, 5.2 | Implemented | Error handling sanitizes error responses. HTML stripping and credential redaction in output formatting. |
 | Return input validation errors as tool execution errors (`isError: true`) | MCP Spec: Tools | 5.5 | Not assessed | Verify that tool arguments that fail validation do not return `-32602`. |
 | Support JSON Schema 2020-12, and return an error for an unsupported version (MUST) | MCP Spec: Base Protocol | 3.1 | Not assessed | Verify the default version of the validator. |
+| Do not mark sensitive parameters with `x-mcp-header` (SHOULD NOT) | MCP Spec: Tools | 3.1 | N/A | Applies to servers that use `x-mcp-header`. |
 | Do not automatically open network addresses from `$ref` (MUST NOT) | MCP Spec: Base Protocol | 3.1 | Not assessed | Verify the validator's settings. |
 | Include tool annotations | MCP Spec: Tools | 4.3 | Not Implemented | No `readOnlyHint`, `destructiveHint`, `idempotentHint`, or `openWorldHint` on any tool. See Gap 1. |
 | Tool names MUST be unique within server | MCP Spec: Tools | 4.1 | Compliant | All tools use a namespace prefix with unique names. |
