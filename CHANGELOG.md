@@ -9,6 +9,8 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 ### Added
 
 - Added rules to SPEC.md 7.6.8 for client metadata documents: no shared secrets [47], no return to the client after a document fails [59], and logos from a trusted server [59]. Test 24 covers them
+- Added a rule to SPEC.md 4.6 to set a spending limit at each paid service, because rate limits do not count cost
+- Added a rule to SPEC.md 12.1 to scan the server's own code for shell calls and dynamic evaluation
 - Added the OWASP MCP Top 10 mapping for T13 to T16 to THREAT_MODEL.md. The mapping is this document's own reading [16]
 - Added T13 to T16 to the threat catalog in SPEC.md 1.2, which stopped at T12. THREAT_MODEL.md already described them
 - Added IP ranges to SPEC.md 8.1 and its sample: IPv4 ranges that are not public [55], IPv4 multicast, all IPv6 addresses outside `2000::/3`, four IPv6 ranges inside it [56], and an Azure platform address [57]. The old sample accepted, for example, the metadata address inside a NAT64 address

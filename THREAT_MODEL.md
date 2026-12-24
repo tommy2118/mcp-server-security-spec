@@ -261,7 +261,7 @@ The root cause is that the MCP protocol's `tools/list` response is not cryptogra
 | Mitigation | SPEC.md Reference |
 |---|---|
 | Pin tool definitions in code; do not dynamically generate tool schemas | Section 14.4 (review of each change) |
-| For HTTP transport: implement schema hashing and reject tools whose schemas change unexpectedly | No SPEC.md requirement |
+| Implement schema hashing and reject tools whose schemas change unexpectedly, on every transport | No SPEC.md requirement |
 | Load tool definitions from source code at process start, and do not change them while the server runs. The stdio transport does not enforce this | No SPEC.md requirement |
 | Log and alert on any `tools/list_changed` notifications | No SPEC.md requirement |
 
@@ -576,7 +576,7 @@ end
 | If shell execution is unavoidable, use `Open3.capture2` or `Process.spawn` with array arguments (bypasses the shell) | Section 15.4 |
 | Apply `Shellwords.escape` as a defense-in-depth measure when shell invocation cannot be avoided | Section 3.5 |
 | Keep tool parameters from being read as command options. Pass them after the flag that takes a value (`grep -e`) or after `--`, or refuse values that start with `-` | Section 15.4 |
-| Audit all tool implementations for shell invocation patterns | No SPEC.md requirement |
+| Audit all tool implementations for shell invocation patterns | Section 12.1 (static analysis) |
 
 ### Thin Adapter Status
 
@@ -645,7 +645,7 @@ This exfiltrates the server's SSH private key.
 |---|---|
 | Never use `eval()`, `instance_eval`, `class_eval`, `send()` with user input | Section 3.5 |
 | Never render user input through template engines (ERB, Liquid) | Section 3.5 |
-| Use static analysis (RuboCop security cops, Brakeman) to detect dynamic evaluation | No SPEC.md requirement |
+| Use static analysis to detect dynamic evaluation, and test which calls the tool reports | Section 12.1 |
 | If expression evaluation is genuinely needed, use a sandboxed parser (e.g., a math expression parser, not `eval`) | No SPEC.md requirement |
 
 ### Thin Adapter Status
@@ -715,7 +715,7 @@ In the MCP context, three amplification vectors exist:
 | Return clear, non-retryable error responses (include `isRetryable: false` in error metadata) | Section 4.6 (error text only) |
 | Implement circuit breaker pattern: after N consecutive errors, stop accepting requests for a cooldown period | No SPEC.md requirement |
 | Paginate large responses with explicit `hasNextPage` / `cursor` semantics rather than returning everything at once | Section 5.3 |
-| Set upstream API budget alerts and hard limits | No SPEC.md requirement |
+| Set upstream API budget alerts and hard limits | Section 4.6 |
 | Log and alert on unusual call volumes | Section 9.1, 14.3 |
 | Limit schema depth and validation time, and the number of open subscriptions | Section 3.1, 16.1 |
 
@@ -1057,7 +1057,7 @@ MCP resources (URIs that return content) and prompts (reusable prompt templates)
 | Attribute | Value |
 |---|---|
 | **STRIDE** | Tampering |
-| **OWASP MCP** | MCP03: Tool Poisoning. This category covers a changed definition. No category names a change that is only in the implementation |
+| **OWASP MCP** | MCP03: Tool Poisoning. The detail page describes changed definitions, and the overview also includes compromised tools. If a changed dependency causes the change, MCP04 also applies |
 
 ### Description
 
@@ -1240,7 +1240,7 @@ The following table ranks threats by their relevance to thin adapter MCP servers
 
 ### Summary
 
-The thin adapter architecture -- where all data access flows through a typed API with no filesystem, shell, or code evaluation surface -- eliminates the majority of classic MCP server vulnerabilities (path traversal, command injection, code injection, SSRF, session hijacking). The newer threats (T13-T16) are similarly low-impact for thin adapters: resource poisoning does not apply when no resources are exposed, consent racing is mitigated by static tool definitions on stdio, and OAuth scope escalation and elicitation phishing are irrelevant without HTTP transport or elicitation flows.
+The thin adapter architecture -- where all data access flows through a typed API with no filesystem, shell, or code evaluation surface -- eliminates the majority of classic MCP server vulnerabilities (path traversal, command injection, code injection, SSRF, session hijacking). The newer threats (T13-T16) are similarly low-impact for thin adapters: resource poisoning does not apply when no resources are exposed, the risk of consent racing is low when tool definitions are loaded from source code and do not change while the server runs, and OAuth scope escalation and elicitation phishing are irrelevant without HTTP transport or elicitation flows.
 
 The remaining high-priority threats are architectural rather than implementation-level:
 
