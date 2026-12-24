@@ -1,7 +1,7 @@
 # MCP Server Threat Model
 
 **Companion to:** MCP Server Security Specification (SPEC.md)
-**Date:** 2026-03-29
+**Date:** 2026-12-23
 
 ---
 
@@ -397,6 +397,7 @@ A second vector is **client registration**. With Client ID Metadata Documents, t
 | Use an HTTP client that does not follow redirects, or validate redirect targets | Section 3.3 |
 | Restrict outbound requests to HTTPS only | Section 3.3 |
 | Apply the SSRF rules to client metadata documents and to the URLs in them | Section 7.6.8 |
+| Do not open addresses from `$schema`, network addresses from `$ref` by default, or local files from a tool schema that the server did not write | Section 3.1 |
 
 ### Thin Adapter Status
 
@@ -703,6 +704,7 @@ In the MCP context, three amplification vectors exist:
 | Paginate large responses with explicit `hasNextPage` / `cursor` semantics rather than returning everything at once | Section 3.2 |
 | Set upstream API budget alerts and hard limits | Section 5.2 |
 | Log and alert on unusual call volumes | Section 5.1 |
+| Limit schema depth and validation time, and the number of open subscriptions | Section 3.1, 16.1 |
 
 ### Thin Adapter Status
 
@@ -781,6 +783,7 @@ A client can also send an earlier-version request with a `2026-07-28` version he
 
 | Mitigation | SPEC.md Reference |
 |---|---|
+| Check permission again before each subscription notification, and end the stream when the credential expires | Section 16.1 |
 | Apply the principle of least privilege to backend API keys | Section 2.5 |
 | Scope API keys to the minimum required data access (e.g., per-organization keys) | Section 2.5 |
 | Implement authorization checks in the MCP server itself, not just in the backend API | Section 2.5 |
@@ -824,7 +827,7 @@ MCP 2026-07-28 has no protocol sessions. In earlier protocol versions, the HTTP 
 2. **Predictable session IDs.** Implementations that generate session IDs using sequential counters, timestamps, or weak random number generators.
 3. **Missing session binding.** Sessions not bound to a specific client IP, TLS session, or other client fingerprint.
 
-This section also covers two related failures of the HTTP transport. In the first, an endpoint does not require authentication, so an attacker needs no session. In the second, the server sends one client's data to another client.
+This section also covers three related failures. In the first, an endpoint does not require authentication, so an attacker needs no session. In the second, the server sends one client's data to another client. In the third, a shared cache does this: the server marks a result that depends on the user as `cacheScope: "public"`, and a gateway gives the stored result to other users. [52]
 
 MCP 2026-07-28 replaces session state with values that the client holds. These values have similar risks, and the `requestState` risks also apply to stdio servers:
 
@@ -858,6 +861,7 @@ MCP 2026-07-28 replaces session state with values that the client holds. These v
 
 | Mitigation | SPEC.md Reference |
 |---|---|
+| Set `cacheScope` to `"private"` for each result that depends on the caller | Section 16.1 |
 | Use session IDs in headers (e.g., `Mcp-Session-Id`), never in URLs | Appendix B.2 |
 | Generate session IDs using cryptographically secure random number generators (e.g., `SecureRandom.uuid`) | Appendix B.2 |
 | Do not accept a session ID as proof of identity; authenticate every request | Section 6.2, Appendix B.1 |

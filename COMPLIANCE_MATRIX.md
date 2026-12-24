@@ -1,7 +1,7 @@
 # MCP Specification Compliance Matrix
 
-**Date:** 2026-03-29
-**Spec Version:** 0.1.0
+**Date:** 2026-12-23
+**Spec Version:** 0.2.0
 
 This matrix maps official MCP specification requirements (version 2026-07-28, and earlier versions where a line says so) to the MCP Server Security Specification (SPEC.md) and tracks compliance status for thin adapter servers (servers that proxy to a backend API with no shell, filesystem, or code evaluation surface).
 
@@ -17,6 +17,9 @@ This matrix maps official MCP specification requirements (version 2026-07-28, an
 | Rate limit tool invocations | MCP Spec: Security | 4.6 | Not Implemented | No per-tool, per-client, or global rate limiting. See Gap 2. |
 | Sanitize tool outputs | MCP Spec: Security | 5.1, 5.2 | Implemented | Error handling sanitizes error responses. HTML stripping and credential redaction in output formatting. |
 | Return input validation errors as tool execution errors (`isError: true`) | MCP Spec: Tools | 5.5 | Not assessed | Verify that tool arguments that fail validation do not return `-32602`. |
+| Support JSON Schema 2020-12, and return an error for an unsupported version (MUST) | MCP Spec: Base Protocol | 3.1 | Not assessed | Verify the default version of the validator. |
+| Do not mark sensitive parameters with `x-mcp-header` (SHOULD NOT) | MCP Spec: Tools | 3.1 | N/A | Applies to servers that use `x-mcp-header`. |
+| Do not automatically open network addresses from `$ref` (MUST NOT) | MCP Spec: Base Protocol | 3.1 | Not assessed | Verify the validator's settings. |
 | Include tool annotations | MCP Spec: Tools | 4.3 | Not Implemented | No `readOnlyHint`, `destructiveHint`, `idempotentHint`, or `openWorldHint` on any tool. See Gap 1. |
 | Tool names MUST be unique within server | MCP Spec: Tools | 4.1 | Compliant | All tools use a namespace prefix with unique names. |
 | Tool descriptions MUST accurately describe behavior | MCP Spec: Tools | 4.2 | Partial | Descriptions exist but have not been audited for instruction-like patterns. See Gap 6. |
@@ -110,6 +113,9 @@ This matrix maps official MCP specification requirements (version 2026-07-28, an
 | MCP Spec Requirement | Source | This Spec | Thin Adapter Status | Notes |
 |----------------------|--------|-----------|---------------------|-------|
 | Resource URI validation | MCP Spec: Resources | 16.1 | N/A | Required if server exposes resources. Validate scheme, syntax, and reject path traversal. |
+| `ttlMs` and `cacheScope` on list, discover, and read results (MUST) | MCP Spec: Caching | 16.1 | Not assessed | Applies to servers that accept MCP 2026-07-28, including servers that expose only tools. |
+| Do not use `cacheScope` alone as an access control (MUST NOT) | MCP Spec: Caching | 16.1 | Not assessed | Check permission on every request. |
+| Send only the notification types that the client requested (MUST) | MCP Spec: Subscriptions | 16.1 | N/A | Required if server supports `subscriptions/listen`. |
 | Prompt input validation | MCP Spec: Prompts | 16.2 | N/A | Required if server exposes prompts. Sanitize dynamic arguments and audit for injection patterns. |
 | Elicitation: no sensitive data in form mode | MCP Spec: Elicitation | 16.3 | N/A | Required if server uses elicitation. Sensitive data collection must use URL mode, not form mode. |
 | Elicitation: verify that the user who completes the flow is the user who started it | MCP Spec: Elicitation | 16.3 | N/A | Required if server uses URL mode. This specification adds its own checks for the return from a third party and for the sign-in. |

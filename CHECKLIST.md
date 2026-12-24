@@ -1,7 +1,7 @@
 # MCP Server Build Checklist
 
-**Version:** 0.1.0
-**Date:** 2026-03-29
+**Version:** 0.2.0
+**Date:** 2026-12-23
 **Companion to:** [SPEC.md](SPEC.md) -- MCP Server Security Specification
 
 Copy this checklist into your project's issue tracker or planning document at the start of every new MCP server build.
@@ -28,6 +28,10 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] `input_schema` defined with `type` for every property (SPEC 3.1)
 - [ ] `required` fields enumerated (SPEC 3.1)
 - [ ] `additionalProperties: false` set (SPEC 3.1)
+- [ ] No reference to a network address, and the validator opens none, unless the restricted mode is on (SPEC 3.1)
+- [ ] The validator opens no local files from schemas that the server did not write (SPEC 3.1)
+- [ ] No sensitive parameter uses `x-mcp-header` (SPEC 3.1)
+- [ ] Schema depth, number of subschemas, and validation time limited (SPEC 3.1)
 - [ ] `maxLength` on every string parameter (SPEC 3.1, 3.3)
 - [ ] `maxItems` on every array parameter (SPEC 3.3)
 - [ ] `enum` used for parameters with known value sets (SPEC 3.1)
@@ -154,6 +158,10 @@ Copy this checklist into your project's issue tracker or planning document at th
 
 - [ ] Resource URIs are validated (scheme, syntax, path traversal) (16.1)
 - [ ] File-scheme resources validate paths against configured roots (16.1)
+- [ ] Subscriptions check permission at the start and before each notification, and end when the credential expires (16.1)
+- [ ] Subscriptions for each caller and URIs in each subscription are limited (16.1)
+- [ ] Results that depend on the caller, including filtered tool lists, have `cacheScope: "private"` (16.1)
+- [ ] `ttlMs` is short enough for a permission change (16.1)
 - [ ] Resource content from external sources has provenance labeling (16.1)
 - [ ] Prompt definitions follow description hygiene rules (16.2)
 - [ ] Dynamic prompt arguments are sanitized (16.2)

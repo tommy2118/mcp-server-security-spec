@@ -78,7 +78,7 @@ bundle exec rspec
 
 ## Status
 
-**Version 0.1.0 (Draft)** --- March 2026
+**Version 0.2.0 (Draft)** --- December 2026
 
 This is an initial draft reflecting my opinions on what it takes to build secure MCP servers, informed by the official MCP specification, OWASP MCP Top 10, published CVEs, and security research from Invariant Labs, CyberArk, Palo Alto Unit 42, and others.
 
