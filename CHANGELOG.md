@@ -8,6 +8,8 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Added
 
+- Added rules to SPEC.md 7.6.8 for client metadata documents: no shared secrets [47], no return to the client after a document fails [59], and logos from a trusted server [59]. Test 24 covers them
+- Added the OWASP MCP Top 10 mapping for T13 to T16 to THREAT_MODEL.md. The mapping is this document's own reading [16]
 - Added T13 to T16 to the threat catalog in SPEC.md 1.2, which stopped at T12. THREAT_MODEL.md already described them
 - Added IP ranges to SPEC.md 8.1 and its sample: IPv4 ranges that are not public [55], IPv4 multicast, all IPv6 addresses outside `2000::/3`, four IPv6 ranges inside it [56], and an Azure platform address [57]. The old sample accepted, for example, the metadata address inside a NAT64 address
 - Added a rule to SPEC.md 14.2: a credential that the server reads after startup passes the startup checks before use
@@ -18,6 +20,8 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Changed
 
+- Changed SPEC.md 7.6.8: an authorization server MUST NOT follow a redirect to a client metadata document. This was a SHOULD NOT. A later version of the draft makes the same change [59]
+- Corrected a claim in THREAT_MODEL.md T3 and T14 that the stdio transport stops tool definitions from changing. The transport does not control this
 - Resolved a contradiction between SPEC.md 2.1, which forbade validation beyond the input schema, and 3.2, which required it. A new table in 2.1 names the owner of each check. The server protects itself and its own actions, and the backend decides what is valid and what a user can access. A server without a backend owns every check
 - Added rules to SPEC.md 3.2: the server returns a backend refusal as a tool execution error, and does not report success or try the operation in a different way. If the backend cannot make a necessary check, the server makes it or does not offer the operation
 - Changed two T10 mitigations in THREAT_MODEL.md that told the server to decide which data a user can access. SPEC.md 7.4 gives that decision to the backend
@@ -150,7 +154,7 @@ This version moves the baseline from MCP 2025-11-25 to MCP 2026-07-28.
 ### Removed
 
 - Removed figures with no source that could be confirmed: "30+ CVEs" in README.md, and in THREAT_MODEL.md the CyberArk 80% success rate, the `ua-parser-js` weekly downloads, and the number of CI pipelines in the Codecov attack
-- Removed the `ua-parser-js` malware details from THREAT_MODEL.md, because the cited CISA alert does not state them
+- Removed the `ua-parser-js` malware details from THREAT_MODEL.md, because the cited CISA alert does not state them. Users report such details in the cited GitHub issue
 
 ## [0.1.0] - 2026-03-29
 

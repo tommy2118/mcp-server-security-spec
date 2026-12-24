@@ -24,7 +24,7 @@ Threats are classified using:
 
 - **STRIDE** (Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service, Elevation of Privilege)
 - **CWE** (Common Weakness Enumeration) identifiers where applicable
-- **OWASP MCP Top 10** (2025, beta release) mapping where applicable [16]. The mapping is this document's own reading of the category descriptions. "No direct category" means that no category names the threat. Threats 13 to 16 are not mapped yet. The OWASP detail page for MCP06 uses the title "Intent Flow Subversion"
+- **OWASP MCP Top 10** (2025, beta release) mapping where applicable [16]. The mapping is this document's own reading of the category descriptions. "No direct category" means that no category names the threat. The OWASP detail page for MCP06 uses the title "Intent Flow Subversion"
 
 Each mitigation table names the SPEC.md section that has the requirement. "No SPEC.md requirement" means that the mitigation is advice in this document only.
 
@@ -262,14 +262,14 @@ The root cause is that the MCP protocol's `tools/list` response is not cryptogra
 |---|---|
 | Pin tool definitions in code; do not dynamically generate tool schemas | Section 14.4 (review of each change) |
 | For HTTP transport: implement schema hashing and reject tools whose schemas change unexpectedly | No SPEC.md requirement |
-| For stdio transport: tool definitions are loaded at process start and cannot change at runtime | No SPEC.md requirement |
+| Load tool definitions from source code at process start, and do not change them while the server runs. The stdio transport does not enforce this | No SPEC.md requirement |
 | Log and alert on any `tools/list_changed` notifications | No SPEC.md requirement |
 
 ### Thin Adapter Status
 
-**NOT DIRECTLY APPLICABLE.** Thin adapter servers using stdio transport load tool definitions from source code at process start. There is no mechanism for them to mutate at runtime.
+**LOW RISK** for a thin adapter that loads its tool definitions from source code at process start and does not change them. An update of the server can still change them (SPEC.md Section 14.4).
 
-This threat becomes relevant when deploying an MCP server over HTTP/SSE transport, where a compromised or malicious server process could serve different tool definitions on each `tools/list` request.
+The transport does not remove this threat. A compromised or malicious server can return different tool definitions on each `tools/list` request, over stdio or HTTP.
 
 ---
 
@@ -986,6 +986,7 @@ Attack vectors include:
 |---|---|
 | **STRIDE** | Tampering |
 | **CWE** | CWE-94 (Improper Control of Generation of Code) |
+| **OWASP MCP** | MCP06: Prompt Injection via Contextual Payloads |
 
 ### Description
 
@@ -1056,6 +1057,7 @@ MCP resources (URIs that return content) and prompts (reusable prompt templates)
 | Attribute | Value |
 |---|---|
 | **STRIDE** | Tampering |
+| **OWASP MCP** | MCP03: Tool Poisoning. This category covers a changed definition. No category names a change that is only in the implementation |
 
 ### Description
 
@@ -1092,13 +1094,13 @@ The MCP specification does not require clients to re-verify tool definitions bef
 | Clients should re-verify tool schemas before invocation and re-prompt users if schemas have changed | Client-side responsibility |
 | Implement tool definition versioning (hash or version number) so clients can detect changes | Server-side defense-in-depth |
 | Maintain an audit trail for definition changes so that changes are detectable after the fact | Section 14.4 (review of each change) |
-| For stdio transport: tool definitions loaded at process start cannot change at runtime, eliminating this vector | No SPEC.md requirement |
+| Load tool definitions from source code at process start, and do not change them while the server runs. The stdio transport does not enforce this. It does not stop a change in the backend | No SPEC.md requirement |
 
 ### Thin Adapter Status
 
-**LOW RISK.** In a thin adapter server using stdio transport, tool definitions are loaded from source code at process start and cannot change at runtime. There is no mechanism for definitions to mutate between approval and invocation.
+**LOW RISK** for a thin adapter that loads its tool definitions from source code at process start and does not change them. The definitions then stay the same between approval and invocation in one process. The backend can still change what a tool does.
 
-**HIGHER RISK** for servers that dynamically generate tool definitions, proxy tool definitions from upstream services, or use HTTP transport where the server process persists across multiple `tools/list` requests. Servers in these categories should implement definition versioning and change detection.
+**HIGHER RISK** for servers that dynamically generate tool definitions, proxy tool definitions from upstream services, or run for a long time across multiple `tools/list` requests. Servers in these categories should implement definition versioning and change detection.
 
 ---
 
@@ -1107,6 +1109,7 @@ The MCP specification does not require clients to re-verify tool definitions bef
 | Attribute | Value |
 |---|---|
 | **STRIDE** | Elevation of Privilege |
+| **OWASP MCP** | MCP02: Privilege Escalation via Scope Creep. This category describes scopes that grow over time. In this threat, they can be too broad from the start |
 
 ### Description
 
@@ -1159,6 +1162,7 @@ This is a social engineering attack that exploits the disconnect between two app
 | Attribute | Value |
 |---|---|
 | **STRIDE** | Spoofing |
+| **OWASP MCP** | MCP07: Insufficient Authentication & Authorization |
 
 ### Description
 
@@ -1222,7 +1226,7 @@ The following table ranks threats by their relevance to thin adapter MCP servers
 | **HIGH** | Confused Deputy (#10) | HIGH -- API key scope may exceed user authorization scope | PARTIAL | Audit API key permissions, implement user-identity-scoped access where feasible |
 | **HIGH** | Supply Chain (#12) | MEDIUM -- minimal dependencies but no automated scanning | PARTIAL | Add automated vulnerability scanning to CI, enable Dependabot or equivalent |
 | **MEDIUM** | Tool Poisoning (#1) | LOW -- internal tool definitions, but cross-server risk exists | MITIGATED | Audit tool descriptions for instruction-like patterns |
-| **MEDIUM** | Rug Pull (#3) | LOW -- stdio transport, definitions in code | MITIGATED | No action for stdio; address if HTTP transport is adopted |
+| **MEDIUM** | Rug Pull (#3) | LOW -- definitions in code | MITIGATED | No action while definitions stay in code; address if they become dynamic |
 | **LOW** | Tool Shadowing (#4) | LOW -- namespace prefix in place | MITIGATED | Maintain namespace convention |
 | **LOW** | SSRF (#5) | LOW -- URL validation module in place | MITIGATED | Verify DNS rebinding defense |
 | **N/A** | Path Traversal (#6) | NONE -- no file path parameters | NOT APPLICABLE | None |
@@ -1230,7 +1234,7 @@ The following table ranks threats by their relevance to thin adapter MCP servers
 | **N/A** | Code Injection (#8) | NONE -- no eval/instance_eval | NOT APPLICABLE | None |
 | **N/A** | Session Hijacking (#11) | NONE -- stdio transport only | NOT APPLICABLE | Re-evaluate if HTTP transport is adopted, or if a tool uses `requestState` |
 | **LOW** | Resource and Prompt Poisoning (#13) | LOW -- thin adapters typically don't expose resources | NOT APPLICABLE | Address if server exposes resources with user-generated content |
-| **LOW** | Consent Racing (#14) | LOW -- stdio transport, definitions in code | MITIGATED | Address if HTTP transport or dynamic tool definitions are adopted |
+| **LOW** | Consent Racing (#14) | LOW -- definitions in code | MITIGATED | No action while definitions stay in code; address if they become dynamic |
 | **N/A** | OAuth Scope Escalation (#15) | NONE -- stdio transport, API key auth | NOT APPLICABLE | Address if HTTP transport with OAuth is adopted |
 | **N/A** | Elicitation Phishing (#16) | NONE -- no elicitation surface | NOT APPLICABLE | Address if elicitation URL-mode flows are adopted |
 

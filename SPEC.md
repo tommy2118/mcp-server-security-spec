@@ -1361,10 +1361,12 @@ For Client ID Metadata Documents, the server gets a URL that anyone can choose. 
 
 - The requirements in Section 8.1 apply to each request for a document, and to each URL in the document that the server opens, such as `logo_uri` or `jwks_uri`. MCP makes this a SHOULD [50].
 - The server MUST accept only an HTTPS URL that has a path, and that has no user name, password, fragment, or `.` or `..` path segment [47].
-- The server SHOULD NOT follow redirects when it gets a document. The document belongs to the URL that is the client ID.
+- The server MUST NOT follow redirects when it gets a document [59]. The document belongs to the URL that is the client ID. The draft version that MCP names does not mention these redirects.
 - The server MUST limit the size of the response. RECOMMENDED: 5 kilobytes [47]. It MUST also limit how often a caller without credentials can cause a request. The draft makes the size limit a SHOULD.
 - The server MUST reject a document that is not valid JSON, that does not have `client_id`, `client_name`, and `redirect_uris`, or whose `client_id` is not identical to the URL [49].
-- If the server cannot get a valid document, it MUST NOT continue the authorization. The draft makes this a SHOULD when the request for the document fails. It MUST NOT cache an error or a document that is not valid [47].
+- If the server cannot get a valid document, it MUST NOT continue the authorization. The draft makes this a SHOULD when the request for the document fails. It MUST NOT cache an error or a document that is not valid [47]. It MUST NOT send the user to a `redirect_uri` of that client [59]. It SHOULD show the error to the user.
+- The server MUST reject a document that contains `client_secret`, or that names an authentication method with a shared secret. Anyone can read the document. The draft does not permit these values in a document [47].
+- If the server shows the logo of a client, it MUST get the image itself, verify that it is an image, and send it from a server that it trusts [59]. A page that links to `logo_uri` lets the client change the logo later, and lets the client see who opens the page.
 - A client whose document is only on a private network does not work with these rules. Register such a client in advance.
 
 If a server accepts dynamic registration, it MUST limit the rate of registrations, because anyone can send them.
@@ -1421,7 +1423,7 @@ If a server accepts dynamic registration, it MUST limit the rate of registration
 - [ ] HTTP transport with OAuth: clients can find the document through the `WWW-Authenticate` header or a well-known URI (7.6.7)
 - [ ] Authorization server or proxy: new servers do not use dynamic client registration, which is deprecated, unless there is a documented reason (7.6.8)
 - [ ] Authorization server or proxy: the consent page shows the host of the `redirect_uri`, and client details are untrusted input (7.6.8)
-- [ ] Authorization server or proxy: requests for client metadata documents meet Section 8.1 and have a size limit and a rate limit (7.6.8)
+- [ ] Authorization server or proxy: requests for client metadata documents meet Section 8.1, do not follow redirects, and have a size limit and a rate limit (7.6.8)
 - [ ] Authorization server or proxy: a document that is not valid, or whose `client_id` is not identical to its URL, stops the authorization (7.6.8)
 - [ ] Authorization server or proxy: redirect URIs use HTTPS, `localhost`, or a loopback address, and all endpoints use HTTPS (7.6.8)
 - [ ] Authorization server: refresh tokens are rotated for clients that have no secret or key, and responses include `iss` (7.6.2, 7.6.8)
@@ -2121,7 +2123,8 @@ The following checklist SHOULD be executed manually or via automated security te
     - Start a flow for an approved client, and capture the address of the third party. Open that address two times, and capture both returns before the server gets them. They have the same `state` value and different codes. Send the first return, and verify that the flow completes. Send the second return, and verify that the server rejects it. Its code is valid, so only the used `state` value can cause this. Skip this part if the third party accepts the address only one time. Start a new flow, remove the `state` value from the return, and verify that the server rejects it.
     - If the server accepts Client ID Metadata Documents, change the `redirect_uris` value in the document of the first client. Change more than the port. Wait until the server gets the document again. Start a flow with the new address, and verify that the server asks for consent again.
 24. **Client metadata documents (T5, HTTP only):** Do this test if the server accepts Client ID Metadata Documents. First complete a flow with a valid document. Make each document below valid except for the fault that you test, and use certificates that the server trusts.
-    - Use each of these client IDs: a URL that resolves to a loopback address, a URL that resolves to a private address, a URL that redirects to a private address, a URL that uses `http`, a document that is larger than the limit, and a document whose `client_id` is not identical to its URL. Verify that no authorization continues. For the first three, verify that the internal address receives no connection.
+    - Use each of these client IDs: a URL that resolves to a loopback address, a URL that resolves to a private address, a URL that redirects to a private address, a URL that uses `http`, a URL that redirects to a valid document on a public address, a document that is larger than the limit, a document that contains `client_secret`, and a document whose `client_id` is not identical to its URL. Verify that no authorization continues, and that the browser is not sent to the `redirect_uri` of the client. For the first three, verify that the internal address receives no connection.
+    - Use a valid document with a logo on a server that you control. If the consent page shows the logo, verify that the browser makes no request to your server.
     - Use a valid document whose `logo_uri` is an internal URL. Then use one whose `jwks_uri` is an internal URL and whose `token_endpoint_auth_method` is `private_key_jwt`, and send the token request. The authorization can continue, but the internal address must receive no connection.
 25. **Subscription permissions (T10):** Do this test if the server supports resource subscriptions. Use two users: user A can read a resource, and user B cannot.
     - As user B, subscribe to that resource, to a resource that user B can read, and to a URI that does not exist. Verify that the acknowledgment has only the resource that user B can read. Change all the resources, and verify that user B gets a notification only for that one.
@@ -2904,7 +2907,7 @@ The MCP specification [36] recommends that clients present sampling requests to 
 
 This appendix provides sources for quantitative claims, cited vulnerabilities, and normative requirements in this specification. Sources are grouped by class.
 
-**Normative sources** ([1]-[6], [34]-[57]) are official specifications, RFCs, registries, vendor documentation, and one Internet-Draft [47]. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33], [58]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer, they go beyond what the protocol requires, based on observed attack patterns and operational practice.
+**Normative sources** ([1]-[6], [34]-[57], [59]) are official specifications, RFCs, registries, vendor documentation, and two versions of one Internet-Draft [47] [59]. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33], [58]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer, they go beyond what the protocol requires, based on observed attack patterns and operational practice.
 
 ## Normative: Official Specifications
 
@@ -2967,6 +2970,8 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [56] IANA IPv6 Special-Purpose Address Registry. https://www.iana.org/assignments/iana-ipv6-special-registry/
 
 [57] Microsoft Learn. What is IP address 168.63.129.16? https://learn.microsoft.com/en-us/azure/virtual-network/what-is-ip-address-168-63-129-16
+
+[59] OAuth Client ID Metadata Document. A. Parecki, E. Smith. Internet-Draft, version 03, November 2026. MCP 2026-07-28 names version 00 [47]. This specification uses version 03 only where a rule cites it. https://www.ietf.org/archive/id/draft-ietf-oauth-client-id-metadata-document-03.html
 
 ## Informative: Security Research
 

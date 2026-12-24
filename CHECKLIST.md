@@ -154,7 +154,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] Protected Resource Metadata (RFC 9728) is published and clients can find it, if the server uses OAuth (7.6.7)
 - [ ] New servers do not use dynamic client registration, which is deprecated, unless there is a documented reason (7.6.8)
 - [ ] The consent page shows the host of the `redirect_uri`, and redirect URIs use HTTPS, `localhost`, or a loopback address (7.6.8)
-- [ ] Requests for client metadata documents meet the SSRF rules, client details are untrusted input, and a document that is not valid stops the authorization (7.6.8)
+- [ ] Requests for client metadata documents meet the SSRF rules, client details are untrusted input, redirects are not followed, logos come from a trusted server, and a document that is not valid stops the authorization (7.6.8)
 
 ---
 
