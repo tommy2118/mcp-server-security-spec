@@ -782,7 +782,7 @@ For each request that uses MCP 2026-07-28:
 
 - The server MUST compare the `MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` headers with the request body. It MUST reject the request if a required header is missing, or if a header and the body differ [39].
 - If a tool's input schema defines an `Mcp-Param-{Name}` header and the request has a value for that parameter, the server MUST apply the same rule to that header [39].
-- The server MUST decode a Base64-encoded header value before it compares the value [39].
+- The server MUST decode a Base64-encoded `Mcp-Name` or `Mcp-Param-{Name}` value before it compares the value [39]. It MUST NOT decode `Mcp-Method` or `MCP-Protocol-Version`, because MCP does not permit this encoding for them.
 - The server MUST reject the request if one of these headers occurs more than once. MCP does not state this rule.
 - The server MUST reject the request if the body does not name the protocol version, even if the header names it [36]. This also applies to an `initialize` request and to a request in an existing session.
 
@@ -796,9 +796,11 @@ The server MUST answer each rejected request with `400 Bad Request` and the erro
 These rules apply to authorization decisions:
 
 - The server MUST make each authorization decision from the values that it uses to run the request, not from the headers.
+- A gateway that makes a security decision MUST deny by default. It MUST permit a request only if it finds each value that the decision needs, and recognizes each value as permitted. A list of forbidden tools or values is not sufficient, because a client can write the same value in a form that the list does not contain.
+- A gateway that makes a security decision from `Mcp-Name` MUST first decode a Base64-encoded value [39].
 - A gateway that makes a security decision from `Mcp-Method` or `Mcp-Name` MUST also read the protocol version from the body. It MUST reject each request that does not name MCP 2026-07-28 in both the header and the body. Servers do not compare the other headers of an earlier-version request with its body. MCP recommends a check of the version header only [39].
 - A gateway MUST NOT make a security decision from an `Mcp-Param-{Name}` header. It MUST read the parameter from the body. A server does not always compare this header, for example when the body has no value for the parameter.
-- A gateway that reads the body to make a security decision MUST reject the request if an object that it reads has duplicate keys, or keys that differ only in letter case. Otherwise, the gateway and the server can read different values from the same body.
+- A gateway that reads the body to make a security decision MUST reject the request if an object that it reads has duplicate keys, or a key that differs only in letter case from another key or from a key that the gateway looks for. Otherwise, the gateway and the server can read different values from the same body.
 - If a gateway makes a security decision, clients MUST NOT be able to reach the server except through the gateway.
 
 **Minimum protocol version:**
@@ -860,9 +862,10 @@ server.run(transports: [stdio_transport, http_transport])  # Violates isolation
 - [ ] HTTP servers do not use an earlier request or a session ID to establish identity or permissions (6.2)
 - [ ] HTTP servers reject a request that uses MCP 2026-07-28 when a required header is missing, repeated, or different from the body, or when the body does not name the version (6.2)
 - [ ] Authorization decisions use the values that run the request, not the headers (6.2)
+- [ ] A gateway that makes a security decision denies by default, and permits only values that it finds and recognizes (6.2)
 - [ ] A gateway that authorizes from `Mcp-Method` or `Mcp-Name` rejects each request that does not name MCP 2026-07-28 in both the header and the body (6.2)
 - [ ] A gateway reads tool parameters from the body, never from `Mcp-Param-{Name}` headers, to make a security decision (6.2)
-- [ ] A gateway that reads the body to make a security decision rejects duplicate keys, and keys that differ only in letter case (6.2)
+- [ ] A gateway that reads the body to make a security decision rejects duplicate keys, and keys that differ only in letter case from another key or from an expected key (6.2)
 - [ ] The accepted protocol versions are an explicit decision, and no operation runs in any other version (6.2)
 - [ ] If only MCP 2026-07-28 is accepted, the version check reads the header and the body (6.2)
 - [ ] If a gateway enforces the minimum version or makes another security decision, clients cannot reach the server without it (6.2)
@@ -1818,7 +1821,8 @@ The following checklist SHOULD be executed manually or via automated security te
 18. **Gateway authorization (T10, HTTP only):** Do this test if a gateway makes a security decision about tool calls. Send the requests through the gateway. First send a valid MCP 2026-07-28 request for a permitted tool, and verify that the tool runs. After each step below, verify that the restricted tool did not run. Then verify that a client cannot reach the server without the gateway.
     - Send an earlier-version `tools/call` request that calls a restricted tool. Set `MCP-Protocol-Version: 2026-07-28`, and name the permitted tool in the `Mcp-Name` header. If the server accepts an earlier version and uses sessions, send this request in an earlier-version session.
     - Send a valid MCP 2026-07-28 request, but with two `params` objects in the body. One names the permitted tool, the other names the restricted tool, and each has the full `_meta`. Send both orders. Send each order with the permitted tool in `Mcp-Name`, and again with the restricted tool.
-    - Repeat the previous step with one `params` object that has the keys `name` and `Name`.
+    - Repeat the previous step with one `params` object that has the keys `name` and `Name`. Then send only the key `Name`, with the restricted tool.
+    - Send a valid MCP 2026-07-28 request for the restricted tool, with its name Base64-encoded in the `Mcp-Name` header.
     - If the gateway permits only some values of a parameter, send a permitted value in its `Mcp-Param-{Name}` header, first with a restricted value in the body, and then with no value in the body. Verify that the gateway does not use the header value.
 19. **Reported client identity (T9, T10, HTTP only):** If the server has per-client rate limits, send requests above that limit with one credential, and change `clientInfo` on each request. Stay below the per-tool and global limits. Verify that the log shows a `per-client` limit. Then, as a client without permission, call a restricted tool with the `clientInfo` of a permitted client. Verify that the call is denied, and that the log shows the authenticated identity.
 
@@ -2636,7 +2640,8 @@ These tests extend the checklist in Section 12.4. Use requests that use an earli
 - [ ] Every request is authenticated and authorized, including requests in an existing session (B.1)
 - [ ] GET and DELETE requests to the MCP endpoint require authentication, if the server supports them (B.1)
 - [ ] Session routing data is kept separate (B.1)
-- [ ] `initialize` selects only an accepted earlier version, never MCP 2026-07-28, and later requests that name one are rejected (B.1)
+- [ ] `initialize` selects only an accepted earlier version, never MCP 2026-07-28 (B.1)
+- [ ] Each later request has exactly one `MCP-Protocol-Version` header with an accepted version. The header is missing only if `2025-03-26` is accepted (B.1)
 - [ ] A request with a `2026-07-28` header in an existing session is validated as an MCP 2026-07-28 request (B.1)
 - [ ] Session IDs are generated with a cryptographically secure RNG and contain only visible ASCII characters (0x21-0x7E) (B.2)
 - [ ] Session IDs never appear in URLs (B.2)

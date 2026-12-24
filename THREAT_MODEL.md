@@ -783,9 +783,10 @@ A client can also send an earlier-version request with a `2026-07-28` version he
 | Validate that tool parameters (organization IDs, user IDs) match the authenticated user's authorized scope | Section 2.5 |
 | Log all data access with the requesting user's identity and the resources accessed | Section 5.1 |
 | Reject a request that uses MCP 2026-07-28 when a required header is missing, repeated, or different from the body | Section 6.2 |
+| In a gateway that makes a security decision, deny by default, and permit only values that the gateway finds and recognizes | Section 6.2 |
 | In a gateway that authorizes from `Mcp-Method` or `Mcp-Name`, reject each request that does not name MCP 2026-07-28 in both the header and the body | Section 6.2 |
 | In a gateway, read tool parameters from the body, never from `Mcp-Param-{Name}` headers | Section 6.2 |
-| In a gateway that reads the body, reject duplicate keys and keys that differ only in letter case | Section 6.2 |
+| In a gateway that reads the body, reject duplicate keys and keys that differ only in letter case from another key or from an expected key | Section 6.2 |
 | If a gateway makes a security decision, do not let clients reach the server without it | Section 6.2 |
 | Do not run operations in a protocol version that the operator does not accept | Section 6.2 |
 | Consider user-level authentication flow where the MCP server obtains credentials on behalf of the specific user | Section 2.5 |

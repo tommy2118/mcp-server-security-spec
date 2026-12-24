@@ -8,7 +8,7 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Added
 
-- Added request validation to SPEC.md 6.2: the server rejects an MCP 2026-07-28 request when a required header is missing, repeated, or different from the body. A gateway that authorizes from the headers must also read the version from the body, and must reject duplicate keys ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http))
+- Added request validation to SPEC.md 6.2: the server rejects an MCP 2026-07-28 request when a required header is missing, repeated, or different from the body. A gateway that authorizes from the headers must deny by default, must also read the version from the body, and must reject duplicate keys ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http))
 - Added a minimum protocol version to SPEC.md 6.2. The operator chooses the accepted versions, and the check reads both the header and the body. Appendix B.1 has the matching rules for `initialize` and existing sessions. MCP does not require a minimum version ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning))
 - Added rules that `clientInfo` is not an identity for rate limits, permissions, or audit entries, in SPEC.md 4.6, 7.3, and 9.3. MCP says SHOULD NOT, and this specification says MUST NOT ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic))
 - Added tests 16 to 19 to SPEC.md 12.4, test 5 to Appendix B.3, a header mismatch variant to THREAT_MODEL.md T10, and references [39] and [40]
