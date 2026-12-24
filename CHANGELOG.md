@@ -8,6 +8,9 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Added
 
+- Added URL mode elicitation rules to SPEC.md 16.3: verify the person who opens the URL and the browser that comes back from a third party, put no sensitive information in the URL, and do not treat an `accept` answer as permission or as proof of completion. The second check is this specification's own rule ([source](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation))
+- Added rules to SPEC.md 16.4 for a server that calls an LLM provider directly instead of using sampling
+- Added test 22 to SPEC.md 12.4, a second form of the attack to THREAT_MODEL.md T16, references [41] and [42], and the matching checklist and COMPLIANCE_MATRIX.md items
 - Added rules for `requestState` to SPEC.md 2.2: bind it to the user, a short expiry, and the original request, do not continue without it, and check permission on each retry. MCP recommends the binding, and this specification requires it ([source](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr))
 - Added a Ruby sample that signs and verifies `requestState` to SPEC.md 2.2, with RSpec examples that run it from the document's own text
 - Added a rule to SPEC.md 2.2 that the server enforces single use, and an exception that lets it record that use
@@ -48,6 +51,11 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Changed
 
+- Marked protocol logging (SPEC.md 9.4) and sampling (16.4) as deprecated. The requirements stay for servers that still use them ([source](https://modelcontextprotocol.io/specification/2026-07-28/deprecated))
+- Corrected the elicitation phishing defenses in SPEC.md 16.3 and THREAT_MODEL.md T16. A random token in the URL does not prevent the attack, because the attacker sends the whole URL
+- Changed the `includeContext` advice in SPEC.md 16.4 to omit it or use `none`, because MCP deprecates the other values
+- Changed the elicitation text in SPEC.md 16.3 from sessions to users, and made form validation a MUST. MCP says SHOULD
+- Corrected the expiration of elicitation URLs in THREAT_MODEL.md T16 to 10 minutes, to match SPEC.md 16.3
 - Corrected the SPEC.md Section 12 checklist, which gave an old number of penetration tests
 - Changed the log and audit examples in SPEC.md 9.3 and 9.5. The `client_id` value was a client name that the client reports itself. For stdio servers, SPEC.md 9.1 now uses a configured identity or the operating system user, not the host application name
 - Changed the protocol baseline from MCP 2025-11-25 to MCP 2026-07-28, which has no protocol sessions. SPEC.md 6.2 no longer requires session IDs, and 12.4, 15.2, THREAT_MODEL.md T11, CHECKLIST.md, and COMPLIANCE_MATRIX.md match it ([source](https://modelcontextprotocol.io/specification/2026-07-28/changelog))

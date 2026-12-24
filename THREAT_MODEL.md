@@ -1140,23 +1140,25 @@ This is a social engineering attack that exploits the disconnect between two app
 
 ### Description
 
-MCP elicitation allows a server to request information from the user during a tool invocation. In URL mode, the server provides a URL that the user visits to complete an action (such as authenticating with a third-party service). An attacker can exploit this mechanism to steal a victim's credentials by tricking them into completing an elicitation flow that was initiated from the attacker's MCP session.
+MCP elicitation allows a server to request information from the user during a tool invocation. In URL mode, the server provides a URL that the user visits to complete an action (such as authenticating with a third-party service). An attacker can exploit this mechanism to steal a victim's credentials by tricking them into completing an elicitation flow that the attacker started.
 
-The core vulnerability is that the elicitation URL, once generated, may not be bound to a specific user. If the attacker can deliver the URL to a victim (via email, chat, or social engineering), the victim's authentication tokens bind to the attacker's session.
+The core vulnerability is that the elicitation URL, once generated, may not be bound to a specific user. If the attacker can deliver the URL to a victim (via email, chat, or social engineering), the victim's authentication tokens bind to the attacker's account.
 
 ### Attack Scenario
 
 1. The attacker initiates a tool call on an MCP server that triggers an elicitation URL-mode flow. The server generates a URL for OAuth with a third-party service (e.g., Google, GitHub, Slack).
-2. The server returns an elicitation response with `requestedSchema.type: "string"` and `mode: "url"`, containing a URL like `https://mcp-server.example.com/auth/start?session=attacker-session-id`.
+2. The server returns an elicitation request with `mode: "url"` and a URL like `https://mcp-server.example.com/connect?flow=4f9c2a`. The server connects this flow to the attacker's account.
 3. The attacker copies this URL and sends it to the victim via email, chat message, or phishing page: "Please click here to authorize the integration."
 4. The victim clicks the URL, is redirected to the third-party OAuth consent screen (e.g., Google), and grants access.
 5. The third-party redirects back to the MCP server with an authorization code.
-6. The MCP server exchanges the code for tokens and associates them with `session=attacker-session-id` -- the attacker's session.
-7. The attacker now has the victim's third-party credentials (Google, GitHub, Slack tokens) bound to their MCP session. They can use these tokens to access the victim's accounts.
+6. The MCP server exchanges the code for tokens and associates them with the flow, and so with the attacker's account.
+7. The attacker now has the victim's third-party credentials (Google, GitHub, Slack tokens) bound to their account on the MCP server. They can use these tokens to access the victim's accounts.
+
+In a second form of the attack, the server checks who opens its URL, but does not check who comes back from the third party. The attacker opens the URL as themselves, copies the third party's address from the redirect, and sends that address to the victim.
 
 ### Real-World Examples
 
-- This attack pattern is analogous to OAuth CSRF attacks, which have been documented extensively in the web security community. The classic defense (the `state` parameter) only protects the OAuth flow itself, not the session binding between the MCP server and the user.
+- This attack pattern is analogous to OAuth CSRF attacks, which have been documented extensively in the web security community. The classic defense (the `state` parameter) does not help if the server only checks that the value is one that it issued. The attacker's link contains a valid value. The server must also check that the same browser started the flow.
 - Login CSRF attacks (where the attacker forces the victim to log into the attacker's account) follow a similar confusion-of-identity pattern.
 
 ### Impact
@@ -1169,17 +1171,18 @@ The core vulnerability is that the elicitation URL, once generated, may not be b
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Servers MUST verify user identity before binding third-party credentials to a session | Section 16.3 |
-| Elicitation URLs should be single-use and expire quickly (recommended: 5 minutes maximum) | Section 16.3 |
-| Bind elicitation URLs to the specific user session that initiated the flow | Section 16.3 |
-| Include anti-CSRF tokens in elicitation URLs | Section 16.3 |
-| Display the initiating session context on the authorization page so the user can verify they initiated the flow | Section 16.3 |
+| Verify that the person who opens the URL is the user who received the question, before the flow continues | Section 16.3 |
+| Bind the OAuth `state` value to the browser that opened the URL, and verify both when the third party sends the user back | Section 16.3 |
+| Make elicitation URLs single-use, with a short expiration (recommended: 10 minutes) | Section 16.3 |
+| Do not put sensitive information in the URL, and do not let the URL give access by itself | Section 16.3 |
+| Check the server's own record before treating the interaction as complete, not the client's `accept` answer | Section 16.3 |
+| Show on the authorization page which account started the flow. This helps the user, but does not replace the checks above | Defense in depth |
 
 ### Thin Adapter Status
 
 **N/A** for thin adapters that do not use elicitation. Thin adapters using stdio transport with API key authentication have no elicitation surface.
 
-**CRITICAL** for stateful servers that manage third-party credentials via elicitation URL-mode flows. These servers must implement session binding, single-use URLs, and user identity verification to prevent this attack.
+**CRITICAL** for stateful servers that manage third-party credentials via elicitation URL-mode flows. These servers must implement user identity verification at both ends of the flow and single-use URLs to prevent this attack.
 
 ---
 

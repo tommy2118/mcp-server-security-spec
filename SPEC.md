@@ -1216,9 +1216,9 @@ This applies to MCP servers that act as proxies to third-party authorization ser
 
 When an MCP server connects to third-party services on behalf of users (e.g., a GitHub MCP server that needs the user's GitHub token), additional boundary controls apply. This subsection is relevant to both HTTP and stdio transport servers.
 
-- Third-party credentials MUST NOT transit through the MCP client. The server MUST handle credential exchange directly with the third-party service using out-of-band mechanisms (e.g., URL-mode elicitation as defined in the MCP specification [36]). The MCP client is a conduit for tool calls, not a credential broker.
+- Third-party credentials MUST NOT transit through the MCP client. The server MUST handle credential exchange directly with the third-party service using out-of-band mechanisms (e.g., URL-mode elicitation as defined in the MCP specification [41]). The MCP client is a conduit for tool calls, not a credential broker.
 - The server MUST NOT use the MCP client's credentials to authenticate with third-party services. The client's token authenticates the client to the MCP server (Boundary 2). Third-party authentication is a separate relationship between the server and the third-party service.
-- The server MUST verify that the user who completes a third-party authorization flow is the same user the flow was initiated for (session binding). Without this verification, an attacker can trick a victim into completing an authorization flow that binds the victim's third-party credentials to the attacker's session --- a phishing attack via the elicitation mechanism.
+- The server MUST verify that the user who completes a third-party authorization flow is the same user the flow was initiated for. Section 16.3 gives the required checks. Without this verification, an attacker can trick a victim into completing an authorization flow that binds the victim's third-party credentials to the attacker's account --- a phishing attack via the elicitation mechanism (T16 in THREAT_MODEL.md).
 - Third-party tokens MUST be stored securely on the server side. They MUST NOT be returned to the client in tool responses or logged. The credential management requirements of Section 7.5 apply equally to third-party tokens.
 
 **7.6.6 Scope-to-Capability Mapping**
@@ -1275,7 +1275,7 @@ An MCP client must learn which authorization server issues tokens for an MCP ser
 - [ ] Proxy servers (if applicable): OAuth `state` cookie is not set until after user consent (7.6.4)
 - [ ] Proxy servers (if applicable): state values are single-use with short expiration (7.6.4)
 - [ ] Third-party credentials do not transit through the MCP client (7.6.5)
-- [ ] Third-party auth flows verify session binding (same user initiated and completed the flow) (7.6.5)
+- [ ] Third-party auth flows verify that the same user initiated and completed the flow (7.6.5)
 - [ ] Third-party tokens are stored server-side and never returned in tool responses or logged (7.6.5)
 - [ ] OAuth scopes are documented and mapped to specific tool capabilities (7.6.6)
 - [ ] Destructive/admin scopes correspond to explicitly exposed destructive/admin tools (7.6.6)
@@ -1544,9 +1544,11 @@ Log entries SHOULD use JSON format. JSON logs are machine-parseable, indexable b
 
 ### 9.4 MCP Protocol Logging
 
-The MCP specification [36] allows servers to send log messages to the client via `notifications/message`. In MCP 2026-07-28, the server MUST NOT send them unless the request includes the `io.modelcontextprotocol/logLevel` field. These notifications appear in the host application and may be visible to the user or included in the LLM's context.
+**Deprecated.** MCP 2026-07-28 deprecates protocol logging. It can be removed in the first protocol version released on or after 2027-07-28 [42]. A new server SHOULD NOT use it. An existing server SHOULD log to `stderr` (stdio) or use OpenTelemetry instead. The requirements below apply while a server still uses it. Sections 9.1 to 9.3 apply to every server.
 
-- Log messages sent via `notifications/message` MUST NOT contain credentials, PII, or internal infrastructure details. The same restrictions from Section 9.2 apply, but with even greater urgency: these messages go directly to the LLM context, where they become part of the attack surface (T2).
+The MCP specification [36] allows servers to send log messages to the client via `notifications/message`. In MCP 2026-07-28, the server MUST NOT send them unless the request includes the `io.modelcontextprotocol/logLevel` field. It MUST send them only on the response stream of that request. These notifications appear in the host application and may be visible to the user or included in the LLM's context.
+
+- Log messages sent via `notifications/message` MUST NOT contain credentials, PII, or internal infrastructure details. The same restrictions from Section 9.2 apply, but with even greater urgency: these messages can enter the LLM context, where they become part of the attack surface (T2).
 - The server SHOULD rate-limit log notifications to the client. A server that sends a `notifications/message` for every tool invocation floods the client's context window and contributes to denial-of-wallet (T9). RECOMMENDED: limit to error and warning notifications only, maximum 10 per minute.
 - Server-side logging (to files, log aggregation services, or stderr) MAY be more detailed than client-facing log notifications, but MUST still comply with Section 9.2.
 - The server SHOULD use the MCP log level hierarchy (debug, info, notice, warning, error, critical, alert, emergency) for `notifications/message` and SHOULD default to `warning` as the minimum level sent to a client that uses an earlier protocol version. For MCP 2026-07-28, the request sets the level.
@@ -1594,6 +1596,7 @@ An audit trail differs from application logs. Application logs aid debugging and
 - [ ] The client identifier in logs and audit entries is the authenticated identity (HTTP) or the configured identity or operating system user (stdio), never `clientInfo` (9.1, 9.3)
 - [ ] Request IDs are generated per invocation and propagated to backend requests (9.3)
 - [ ] MCP `notifications/message` log messages do not contain credentials or PII (9.4)
+- [ ] New servers do not use MCP protocol logging, and existing servers have a plan to replace it (9.4)
 - [ ] Client-facing log notifications are rate-limited (9.4)
 - [ ] All destructive operations produce immutable audit entries (9.5)
 - [ ] Audit logs are stored separately from application logs (9.5)
@@ -1940,6 +1943,12 @@ The following checklist SHOULD be executed manually or via automated security te
     - Remove the user's permission after the first question, and then send a valid retry. The server can return its usual error for a denied call.
     - If the state can be used only once, send the same valid retry twice at the same time. Verify that the operation runs once. The server can return any error for the other retry. If the operation has more than one question, answer the first question twice with the same value, and complete both. Verify that the operation runs once.
 21. **Borrowed state handle (T11, HTTP only):** Do this test if the server gives state handles to clients. As the first user, get a state handle, and verify that it works. As a second user who has the same permissions, send it to each tool that accepts it. If the backend shares the handle between users on purpose, use a second user who does not have permission. Verify that the server returns no data of the first user and changes nothing. If handles expire, repeat the call as the first user after the handle expires, and verify that the server rejects it.
+22. **Elicitation phishing (T16 in THREAT_MODEL.md):** Do this test if the server uses URL mode elicitation. First complete a flow correctly, and verify that the operation succeeds. Then open its URL again, and verify that nothing changes. For each step below, start a new flow as the first user. Verify that the server stores no credential for any user, and that a retry with an `accept` answer does not complete the operation.
+    - Do not open the URL. Send the retry with an `accept` answer.
+    - Open the URL after it expires.
+    - If the server has more than one user, sign in to a second browser as a second user. Open the URL there. Then open it in a browser with no sign-in, and do not sign in.
+    - If the server has more than one user and the flow uses a third party, open the URL in the first user's browser, and stop at the third party's page. Open the address of that page in the second browser, and complete the flow there.
+    - If the server asks for sensitive information, use a client that supports only form mode. Verify that the server does not ask for that information in a form.
 
 ### 12.5 Conformance Testing
 
@@ -2474,7 +2483,7 @@ The following table maps specification requirements to server profiles. Use this
 
 Sections 3--5 focus on tool security because tools are the most common MCP primitive and carry the highest risk --- they execute operations against backends. However, the MCP protocol defines additional primitives --- resources, prompts, elicitation, and sampling --- each with distinct security considerations. A tool-only security posture leaves gaps that attackers can exploit through these other primitives.
 
-This section extends the specification's coverage to resources (server-exposed data), prompts (server-exposed templates), elicitation (server-initiated user input requests), and sampling (server-initiated LLM completions). The threat model from Section 1 applies to all of these primitives: they all cross trust boundaries, they all interact with the LLM context, and they all carry injection risk.
+This section extends the specification's coverage to resources (server-exposed data), prompts (server-exposed templates), elicitation (requests for user input), and sampling (requests for LLM completions, deprecated in MCP 2026-07-28). The threat model from Section 1 applies to all of these primitives: they all cross trust boundaries, they all interact with the LLM context, and they all carry injection risk.
 
 ### 16.1 Resource Security
 
@@ -2524,16 +2533,24 @@ Prompts are user-controlled templates that the server exposes for common workflo
 
 ### 16.3 Elicitation Security
 
-Elicitation allows MCP servers to request structured input from users through the client. It is a server-initiated flow: the server sends a request, the client presents it to the user, and the user's response flows back to the server. Elicitation has two modes, each with distinct security properties.
+Elicitation lets an MCP server ask the user a question through the client. In MCP 2026-07-28, the server does not send its own request. It answers the client's request with an `InputRequiredResult` that contains the question. The client asks the user, and then sends the same request again with the answer in `inputResponses` [35] [41]. In earlier versions, the server sends an `elicitation/create` request to the client. Elicitation has two modes, each with distinct security properties.
+
+These rules apply to both modes:
+
+- The server MUST NOT send a question in a mode that the client does not support [41]. If the client does not support URL mode, the server MUST NOT ask for sensitive information in form mode instead.
+- The server MUST bind each question to the user and to the original request. In MCP 2026-07-28, use `requestState` (Section 2.2), or a record in the backend. In earlier versions, the server MUST accept an answer only from the user who received the question.
+- The server MUST identify the user from the credentials of the request (Section 7.1), not from an answer. A user can write any name in a form [41].
+- An answer comes from the client. It does not prove that a person saw the question or agreed. The server MUST NOT use an `accept` answer as permission. It MUST check the user's permission as it does for every other request (Section 7.3).
 
 **Form Mode:**
 
 Form mode collects structured input inline --- the client presents a form to the user and returns the response to the server through the MCP protocol channel. The data transits through the MCP client.
 
-- The server MUST NOT request sensitive information via form mode. Passwords, API keys, tokens, payment credentials, social security numbers, and other secrets MUST use URL mode (below) instead. Form mode data transits through the MCP client and is visible to it. Any data collected via form mode MUST be treated as potentially observable by the client application, the LLM, and any logging or telemetry the client performs.
-- The server SHOULD validate form responses against the expected schema. The MCP specification [36] restricts elicitation schemas to flat JSON objects with primitive types (string, number, boolean, enum), and arrays only for multi-select enums. The server MUST reject responses that do not conform to the expected schema.
+- The server MUST NOT request sensitive information via form mode. Passwords, API keys, tokens, payment credentials, social security numbers, and other secrets MUST use URL mode (below) instead. MCP has this rule for secrets that give access or authorize a payment [41]. This specification also includes government identifiers. Form mode data transits through the MCP client and is visible to it. Any data collected via form mode MUST be treated as potentially observable by the client application, the LLM, and any logging or telemetry the client performs.
+- The server MUST validate form responses against the expected schema. The MCP specification [41] restricts elicitation schemas to flat JSON objects with primitive types (string, number, boolean, enum), and arrays only for multi-select enums. The server MUST reject responses that do not conform to the expected schema. MCP makes this validation a SHOULD [41].
+- The server SHOULD NOT put a URL that the user is expected to open in any field of a form mode request [41]. Use URL mode for it.
 - The three response actions (accept, decline, cancel) MUST all be handled gracefully. The server MUST NOT assume the user will always accept. A user who declines or cancels an elicitation request is exercising a legitimate choice, and the server MUST continue operating correctly. Specifically:
-  - `accept`: Process the provided data.
+  - `accept`: In form mode, process the provided data. In URL mode, the user agreed to open the URL. This does not mean that the user completed the interaction (see below).
   - `decline`: The user explicitly refused. The server SHOULD NOT re-request the same information immediately. Repeated re-requests are a user-hostile pattern and may violate consent requirements.
   - `cancel`: The user dismissed the request without a decision. The server MAY re-request later if the information is still needed.
 
@@ -2541,22 +2558,41 @@ Form mode collects structured input inline --- the client presents a form to the
 
 URL mode opens an out-of-band browser context for sensitive interactions (e.g., OAuth flows, credential entry). The data does NOT transit through the MCP client --- it flows directly between the user's browser and the server (or a third-party authorization server). This is why URL mode is required for sensitive data.
 
-**Client requirements (protocol context):** The MCP specification [36] requires that clients MUST NOT auto-prefetch elicitation URLs, MUST show the full URL to the user before opening, and MUST open URLs in a secure browser context the client cannot inspect (a system browser, not an embedded webview). Server implementors do not control client behavior, but servers SHOULD assume non-compliant clients exist and design defensively. Server-side security MUST NOT depend solely on client compliance with URL-handling requirements.
+**Client requirements (protocol context):** The MCP specification [41] requires that clients MUST NOT auto-prefetch elicitation URLs, MUST show the full URL and get the user's consent before opening it, and MUST open URLs in a browser context that the client and the LLM cannot inspect. The system browser meets this rule, and so do some in-app browser views, such as `SFSafariViewController` on iOS. An embedded webview, such as `WKWebView`, does not. Server implementors do not control client behavior, but servers SHOULD assume non-compliant clients exist and design defensively. Server-side security MUST NOT depend solely on client compliance with URL-handling requirements.
 
 **Server requirements:**
 
-- The server MUST generate elicitation URLs that are single-use and short-lived (RECOMMENDED: 10-minute expiration). This limits the window for URL interception and reuse.
+- The server MUST generate elicitation URLs that are single-use and short-lived (RECOMMENDED: 10-minute expiration). This limits the window for URL interception and reuse. A URL is used when the user completes the interaction.
+- The URL MUST NOT contain credentials, personal information, or other sensitive information about the user [41]. Use a random ID that has no meaning outside the server.
+- The URL MUST NOT give access by itself. A person who has only the URL MUST NOT be able to open a protected resource or act as the user [41].
+- The URL MUST use HTTPS, except in development and for a loopback address on the user's own computer. MCP makes HTTPS a SHOULD [41].
+- The server MUST NOT use URL mode to authorize the user for the MCP server itself. MCP authorization does that (Section 7.6) [41].
+- The server MUST NOT treat an `accept` answer as proof that the interaction is complete. On the retry, it MUST check its own record of the interaction. If the interaction is not complete, the server can ask again or return an error.
 - The server MUST verify that the user who completes the URL-mode interaction is the same user for whom the elicitation was initiated. Without this check, the following attack is possible:
-  1. The server initiates an elicitation for User A, generating a URL.
-  2. The attacker intercepts or crafts the URL and sends it to User B (the victim).
-  3. User B completes the interaction (e.g., authorizes their GitHub account).
-  4. The resulting tokens bind to User A's MCP session (the attacker's session).
-  This is **elicitation phishing** --- a variant of session fixation that exploits the gap between the MCP session identity and the browser session identity. Defenses include: binding a cryptographic nonce to the MCP session and validating it in the URL callback, using the `state` parameter in OAuth flows tied to the MCP session, and requiring the callback URL to include a server-generated one-time token.
+  1. The attacker calls a tool, and the server generates an elicitation URL for the attacker.
+  2. The attacker does not open the URL. The attacker sends it to a victim.
+  3. The victim opens the URL and completes the interaction (e.g., authorizes their GitHub account).
+  4. The server binds the victim's tokens to the attacker's account.
+
+  This is **elicitation phishing** (T16 in THREAT_MODEL.md). A random token in the URL does not prevent it, because the attacker sends the whole URL, with the token. The OAuth `state` parameter does not prevent it by itself, for the same reason. The server must identify the person in the browser.
+- To verify the user, the server MUST do these checks:
+  1. The URL opens a page of the server, not the page of a third party. The page MUST identify the person in the browser, for example with a sign-in at the authorization server that the MCP server uses. The issuer and the subject MUST match the user who received the question. Only then can the page continue.
+  2. If the page sends the user to a third party, the server MUST bind the `state` value to that browser, for example with a cookie. When the third party sends the user back, the server MUST verify that the same browser returns the same `state`. Otherwise, an attacker can open the page, and then send the third party's address to the victim. MCP describes only the first check on its elicitation page [41], and gives `state` rules for proxies in its security best practices [38].
+- If the server cannot identify the person in the browser, it MUST NOT use URL mode to get credentials. A server on the user's own computer is an exception if it has one user, starts the flow itself, and receives the result on a loopback address. It MUST still verify the `state` value.
 - Credentials obtained via URL mode MUST NOT be transmitted back to the MCP client. They MUST be stored server-side only. If the server needs to indicate to the client that credentials were successfully obtained, it SHOULD return a status message (e.g., "GitHub authorization successful") without including the credential values.
 
 ### 16.4 Sampling Security
 
-Sampling allows MCP servers to request LLM completions through the client. The server sends a `sampling/createMessage` request containing messages, model preferences, and optional context parameters. The client forwards the request to its LLM and returns the completion to the server.
+**Deprecated.** MCP 2026-07-28 deprecates sampling. It can be removed in the first protocol version released on or after 2027-07-28 [42]. A new server SHOULD NOT use it. An existing server SHOULD call the LLM provider's API directly instead. The requirements below apply while a server still uses sampling.
+
+A server that calls an LLM provider directly takes over controls that the client had:
+
+- The provider's API key is a credential of the server. Section 7.5 applies to it.
+- The server pays for each call. The rate limits in Section 4.6 apply, and the server MUST limit loops of LLM calls.
+- The client does not show these calls to the user. The server's documentation MUST say which data the server sends to the provider.
+- LLM output is untrusted content. The rules for tool output in Section 5 apply to it.
+
+Sampling allows MCP servers to request LLM completions through the client. The server sends a `sampling/createMessage` request containing messages, model preferences, and optional context parameters. In MCP 2026-07-28, this request is inside an `InputRequiredResult`, and the completion comes back with the client's retry [35]. The client forwards the request to its LLM and returns the completion to the server.
 
 Sampling inverts the normal MCP control flow. In normal operation, the LLM calls the server. In sampling, the server calls the LLM. This inversion creates unique security concerns: the server now has influence over what the LLM generates, the server can trigger tool calls indirectly (by crafting prompts that cause the LLM to invoke tools), and the server can create unbounded agentic loops.
 
@@ -2578,7 +2614,7 @@ The MCP specification [36] recommends that clients present sampling requests to 
 
 *Server-side controls:*
 
-- Servers SHOULD request minimal context via the `includeContext` parameter. The `allServers` value shares context from all connected MCP servers, creating a cross-server data leakage risk. Servers SHOULD use `thisServer` or `none`.
+- Servers SHOULD omit the `includeContext` parameter, or set it to `none`. MCP deprecates the values `thisServer` and `allServers` [42]. The `allServers` value shares context from all connected MCP servers, creating a cross-server data leakage risk. Servers MUST NOT use `allServers`.
 - Servers MUST NOT craft sampling requests designed to exfiltrate data from other servers' context or the user's conversation history. A sampling request whose completion flows back to the server is a potential exfiltration channel.
 - Servers MUST NOT assume a specific model will be used, and MUST handle any model's response format gracefully.
 
@@ -2604,10 +2640,16 @@ The MCP specification [36] recommends that clients present sampling requests to 
 - [ ] Form mode elicitation does not collect sensitive data (passwords, tokens, API keys) (16.3)
 - [ ] Form responses are validated against the expected schema (16.3)
 - [ ] All three elicitation response actions (accept, decline, cancel) are handled gracefully (16.3)
-- [ ] URL mode elicitation verifies user identity continuity between MCP session and browser session (16.3)
+- [ ] Each question is bound to the user and the original request, and an `accept` answer is not used as permission (16.3)
+- [ ] The server does not ask for sensitive information in form mode when the client does not support URL mode (16.3)
+- [ ] Elicitation URLs contain no sensitive information and give no access by themselves (16.3)
+- [ ] An elicitation URL opens a page of the server that verifies that the person in the browser is the user who received the question (16.3)
+- [ ] When a third party sends the user back, the server verifies that the same browser returns the same `state` (16.3)
+- [ ] The server checks its own record before it treats a URL mode interaction as complete (16.3)
 - [ ] Credentials from URL mode are stored server-side only, never transmitted to the MCP client (16.3)
 - [ ] Sampling requests have iteration limits to prevent unbounded agentic loops (16.4)
-- [ ] Sampling uses `thisServer` or `none` for `includeContext`, not `allServers` (16.4)
+- [ ] Sampling requests omit `includeContext` or set it to `none`, and never use `allServers` (16.4)
+- [ ] New servers do not use sampling, and existing servers have a plan to replace it (16.4)
 - [ ] Model selection preferences from servers are treated as advisory, not mandatory (16.4)
 
 ---
@@ -2616,7 +2658,7 @@ The MCP specification [36] recommends that clients present sampling requests to 
 
 This appendix provides sources for quantitative claims, cited vulnerabilities, and normative requirements in this specification. Sources are grouped by class.
 
-**Normative sources** ([1]-[6], [34]-[40]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer — they go beyond what the protocol requires, based on observed attack patterns and operational practice.
+**Normative sources** ([1]-[6], [34]-[42]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer, they go beyond what the protocol requires, based on observed attack patterns and operational practice.
 
 ## Normative: Official Specifications
 
@@ -2645,6 +2687,10 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [39] MCP Streamable HTTP Transport, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
 
 [40] MCP Versioning, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning
+
+[41] MCP Elicitation, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation
+
+[42] MCP Deprecated Features, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/deprecated
 
 ## Informative: Security Research
 

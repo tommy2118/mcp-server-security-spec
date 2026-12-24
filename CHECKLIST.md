@@ -152,7 +152,10 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] Prompt definitions follow description hygiene rules (16.2)
 - [ ] Dynamic prompt arguments are sanitized (16.2)
 - [ ] Sensitive data collection uses URL mode, not form mode (16.3)
-- [ ] Elicitation URLs are bound to specific user sessions (16.3)
+- [ ] The person who opens an elicitation URL, and the browser that comes back from a third party, are verified (16.3)
+- [ ] Elicitation URLs contain no sensitive information and give no access by themselves (16.3)
+- [ ] An `accept` answer is not used as permission, or as proof that a URL mode interaction is complete (16.3)
+- [ ] New servers do not use sampling or MCP protocol logging, which are deprecated (9.4, 16.4)
 - [ ] Sampling requests have iteration limits (16.4)
 
 ---
