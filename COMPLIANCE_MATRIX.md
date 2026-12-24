@@ -23,7 +23,7 @@ This matrix maps official MCP specification requirements (version 2026-07-28, an
 | Include tool annotations | MCP Spec: Tools | 4.3 | Not Implemented | No `readOnlyHint`, `destructiveHint`, `idempotentHint`, or `openWorldHint` on any tool. |
 | Tool names MUST be unique within server | MCP Spec: Tools | 4.1 | Compliant | All tools use a namespace prefix with unique names. |
 | Tool descriptions MUST accurately describe behavior | MCP Spec: Tools | 4.2 | Partial | Descriptions exist but have not been audited for instruction-like patterns. |
-| Tools MUST NOT expose sensitive operations without confirmation | MCP Spec: Security | 7.3 | Partial | Destructive tools exist but lack additional authorization gates. Backend enforces authorization. |
+| Clients SHOULD prompt for confirmation on sensitive operations | MCP Spec: Tools | 7.3 | Partial | Destructive tools exist but lack additional authorization gates. Backend enforces authorization. A tool parameter does not count as a confirmation. |
 
 ---
 

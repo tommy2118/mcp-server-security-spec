@@ -37,7 +37,8 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] `maxItems` on every array parameter (SPEC 3.3)
 - [ ] `enum` used for parameters with known value sets (SPEC 3.1)
 - [ ] Tool annotations set: `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint` (SPEC 4.3)
-- [ ] No tool parameter, such as `confirm`, counts as a confirmation (SPEC 7.3)
+- [ ] No tool parameter, such as `confirm`, counts as a confirmation, and no tool call counts as an approval (SPEC 7.3)
+- [ ] For an external-send tool: destinations are checked before any DNS lookup or send, also if a parameter names them indirectly (SPEC 7.3)
 - [ ] Write tools are idempotent, or their timeout errors state that the outcome is unknown and to check the current state (SPEC 4.3)
 
 **Description**
