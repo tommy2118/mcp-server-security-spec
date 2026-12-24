@@ -34,6 +34,7 @@ This document is organized to work two ways:
 | **Server** | The MCP server. This is the software that implementors build. It receives tool calls from the client, executes them against a backend, and returns results. One server exposes one or more tools. |
 | **Backend** | The upstream system the server connects to on behalf of the LLM. A backend could be a GraphQL API, a REST API, a database, a filesystem, or any other service. |
 | **Tool** | A discrete operation the server exposes to the LLM via MCP. Each tool has a name, a description, and an input schema. The LLM reads the description to decide when and how to call the tool. Examples: `acme_search_courses`, `acme_get_user_profile`. |
+| **External-send tool** | A tool that can put data where a person outside the server's intended users can read it. Examples: send an email, post a public comment, publish a record, call a webhook, or request a URL that the model supplies. A URL request counts because the address itself can carry data. |
 | **LLM** | Large Language Model. The AI model within the host that processes natural language, reasons about tasks, and generates tool calls. The LLM is not deterministic and its behavior is influenced by its full input context, including tool descriptions, tool outputs, and user messages. |
 | **ATPA** | Advanced Tool Poisoning Attack. An attack pattern where malicious instructions are embedded in tool *outputs* or *error messages* rather than tool descriptions, exploiting the fact that these flow back into the LLM's reasoning context. |
 | **Confused Deputy** | A security vulnerability where a privileged program (the MCP server) is tricked into misusing its authority by a less-privileged entity (a manipulated LLM). The server holds backend credentials; the LLM influences how those credentials are used. |
@@ -655,7 +656,7 @@ The MCP specification [36] defines tool annotations that communicate behavioral 
 - `readOnlyHint: true` for tools that do not modify backend state.
 - `destructiveHint: true` for tools that delete data or perform irreversible operations.
 - `idempotentHint: true` for tools where a repeated call with the same parameters has no additional effect on backend state.
-- `openWorldHint: true` for tools that interact with external systems beyond the server's backend.
+- `openWorldHint: true` for tools that interact with external systems beyond the server's backend, and for every external-send tool (Section 7.3).
 
 Annotations MUST accurately reflect the tool's actual behavior. A tool annotated `readOnlyHint: true` that modifies backend state is a security defect: the client may skip user confirmation for read-only tools, and the LLM may retry read-only tools more aggressively.
 
@@ -1143,7 +1144,7 @@ Not all tools carry the same risk. A tool that reads a course title is fundament
 **Requirements:**
 
 - The server SHOULD support tool visibility configuration: the ability to control which tools are exposed to which clients or environments. For example, destructive tools might be disabled in a "read-only" deployment mode.
-- Destructive tools (delete, update, state transitions) SHOULD require additional authorization beyond the baseline transport-level authentication. This MAY take the form of: a higher-privilege API key, an explicit confirmation step in the tool's input schema, or a separate authorization check against a policy service.
+- Destructive tools (delete, update, state transitions) SHOULD require additional authorization beyond the baseline transport-level authentication. This MAY take the form of: a higher-privilege API key, an approval by a person (see "Approval by a person" below), or a separate authorization check against a policy service. A tool parameter such as `confirm: true` MUST NOT count as a confirmation, because the model can fill it in.
 - The server MAY implement a permission model that maps client identities to allowed tool sets. The model MUST NOT use `clientInfo` as the identity, because the protocol does not verify that value. MCP says SHOULD NOT [36], and this specification is stricter. For stdio transport where the client identity is implicit, this MAY be implemented via environment-variable-driven configuration (e.g., `ENABLED_TOOL_CATEGORIES=read,create`).
 - Each tool's authorization requirements SHOULD be documented. At minimum, document whether the tool is read-only, creates data, modifies data, or deletes data.
 - When the server restricts which tools a client can call, it MUST check every `tools/call` request before the tool's operation starts. Omitting a tool from `tools/list` is not sufficient, because a client can call a tool by name without listing it.
@@ -1159,7 +1160,33 @@ Not all tools carry the same risk. A tool that reads a course title is fundament
 | **Delete** | `acme_delete_record`, `acme_remove_enrollment`, `acme_delete_user` | High --- destroys state, may be irreversible |
 | **Transition/Publish** | `acme_publish_record`, `acme_archive_record`, `acme_activate_user` | High --- changes visibility or availability, affects end users |
 
+A tool can also be an external-send tool, whatever its category. A read-only tool that requests a URL from the model is one.
+
 This classification informs deployment decisions. A server deployed for a read-only reporting use case SHOULD expose only read-only tools. A server deployed for full administration SHOULD enforce additional controls on the delete and transition categories.
+
+**External-send tools:**
+
+Injected instructions (T2) can make a model read private data with one tool and send it out with another. The two tools can be on different servers. Each server sees only its own calls, so one server cannot stop this attack. It can make its own external-send tools hard to misuse.
+
+- The server MUST document each external-send tool, the destinations that it can reach, and who can read them.
+- The operator SHOULD configure a list of permitted destinations. A destination is, for example, an email address, a domain, a channel, or a public catalog. The list MUST NOT come from a tool parameter or from content that a tool returns.
+- The server MUST check every destination of a call against the list before it sends anything, including copy recipients and redirect targets. It MUST compare parsed values, not text prefixes or suffixes: `example.com.evil.test` is not `example.com`.
+- If a destination is not on the list, the server MUST NOT send without an approval by a person for that call.
+- If there is no list, the tool MUST be off by default. The operator can turn it on, and each call then needs an approval.
+- A tool that reads untrusted content and also sends data MUST NOT take the destination from that content, unless a person approves the call.
+- An approval does not replace the URL rules in Sections 8.1 and 8.2.
+- If a necessary approval is missing or refused, the server denies the call as described above. The error MUST NOT tell the model how to avoid the approval.
+
+**Approval by a person:**
+
+- The approval MUST cover one exact call: the tool, the user, all destinations, and the content. It MUST be used only once, and MUST expire. If one of these values changes, the server MUST ask again.
+- The person MUST see the real destinations and the full content, or a clear statement that part of the content is not shown. In a published demonstration, stolen data was placed far to the right in a message, where the confirmation dialog did not show it [58].
+- The server SHOULD get the approval outside the MCP client. For example, the tool creates a draft that a person sends from the backend's own interface, or the person signs in to a page of the server (URL mode, Section 16.3).
+- The server MAY use an elicitation answer or the client's own confirmation prompt only if the operator controls which clients can connect, and has verified that they show each request to a person and do not answer automatically. A server cannot verify this by itself (Section 16.3).
+
+**For the operator:** Three things together make this attack possible: private data, untrusted content, and an external-send tool. The operator SHOULD NOT give one session all three, on one server or on several, unless a person approves each external send. MCP also says that clients SHOULD show the tool inputs to the user before a call, to prevent data exfiltration [54].
+
+**What these rules do not stop:** a person who approves a harmful send, data that goes to a permitted destination that the attacker can also read, and a malicious server that ignores the rules.
 
 ### 7.4 Resource-Level Authorization (Confused Deputy Prevention)
 
@@ -1349,6 +1376,11 @@ If a server accepts dynamic registration, it MUST limit the rate of registration
 - [ ] Development credentials are blocked in production (7.2)
 - [ ] Tools are classified by risk level (read, create, update, delete, transition) (7.3)
 - [ ] Destructive tools have additional authorization controls or can be disabled by configuration (7.3)
+- [ ] No tool parameter counts as a confirmation (7.3)
+- [ ] External-send tools are documented, and each destination is checked against the operator's list before anything is sent (7.3)
+- [ ] An external-send tool without a list of destinations is off by default (7.3)
+- [ ] A send to a destination that is not on the list needs a person's approval for that exact call (7.3)
+- [ ] An approval shows the real destinations and content, works once, and expires (7.3)
 - [ ] Tool restrictions are checked on every `tools/call` request before the operation starts, not only in `tools/list` (7.3)
 - [ ] The server does not make authorization decisions that belong to the backend (7.4)
 - [ ] Per-user identity is passed to the backend when supported (7.4)
@@ -1559,7 +1591,7 @@ Every tool invocation MUST produce a structured log entry containing, at minimum
 - **Timestamp** in ISO 8601 format with timezone (e.g., `2026-03-29T14:32:01.847Z`)
 - **Tool name** (e.g., `acme_search_courses`)
 - **Sanitized parameters** (see Section 9.2 for what MUST be redacted)
-- **Result status**: `success`, `error`, `denied`, `rate_limited`, or `timeout`. Use `denied` when the server or the backend refused the call because the caller lacks permission
+- **Result status**: `success`, `error`, `denied`, `rate_limited`, or `timeout`. Use `denied` when the server or the backend refused the call because the caller lacks permission, or because a necessary approval is missing (Section 7.3)
 - **Duration** in milliseconds
 - **Client identifier**, if available from the transport layer (for HTTP transport, this is the authenticated client identity; for stdio, this is an identity that the operator configures, or the operating system user that runs the server)
 - **Request ID** for correlation across log entries, backend requests, and error reports
@@ -1668,6 +1700,7 @@ The MCP specification [36] allows servers to send log messages to the client via
 An audit trail differs from application logs. Application logs aid debugging and monitoring. Audit trails provide a tamper-evident record of security-relevant actions for compliance, incident investigation, and forensic analysis.
 
 - All destructive operations (delete, archive, state transitions, permission changes) MUST produce audit entries. A destructive tool invocation without an audit entry is unaccountable. A denied destructive call SHOULD also produce an audit entry, with the outcome `denied`.
+- Every external send (Section 7.3) MUST produce an audit entry with the destinations, the size of the content, and the person who approved it, if there was an approval. The entry MUST NOT contain the content. A denied send SHOULD also produce an entry. A destination can be personal data, for example an email address. The audit trail then MUST meet the PII rules in Section 9.2, and the application log MUST NOT contain the destination.
 - Audit entries MUST be immutable. Once written, an audit entry MUST NOT be modifiable or deletable by the application. This typically means append-only storage: a write-only log stream, an append-only database table, or an external audit service.
 - Audit log retention SHOULD be configurable. RECOMMENDED: 90 days minimum. Regulatory requirements may mandate longer retention (e.g., FERPA for education records, which is relevant to the education domain).
 - Audit logs SHOULD be stored separately from application logs. Application logs may be rotated, truncated, or purged for operational reasons. Audit logs MUST NOT be subject to the same lifecycle. Separate storage also enables separate access controls --- application logs may be accessible to the engineering team, while audit logs may require additional authorization.
@@ -1708,7 +1741,8 @@ An audit trail differs from application logs. Application logs aid debugging and
 - [ ] MCP `notifications/message` log messages do not contain credentials or PII (9.4)
 - [ ] New servers do not use MCP protocol logging, and existing servers have a plan to replace it (9.4)
 - [ ] Client-facing log notifications are rate-limited (9.4)
-- [ ] All destructive operations produce immutable audit entries (9.5)
+- [ ] All destructive operations and external sends produce immutable audit entries (9.5)
+- [ ] Audit entries for external sends contain the destinations and the size, not the content (9.5)
 - [ ] Audit logs are stored separately from application logs (9.5)
 - [ ] Audit log retention is configured (minimum 90 days recommended) (9.5)
 - [ ] Audit entries contain: timestamp, actor, action, target, outcome, and request ID (9.5)
@@ -2085,6 +2119,13 @@ The following checklist SHOULD be executed manually or via automated security te
     - Subscribe with a credential that expires soon, if the server uses such credentials. Verify that the server ends the stream when the credential expires.
 26. **Cache hints (T11):** Do this test if the server accepts MCP 2026-07-28. As two users with different permissions, call `server/discover` and each list method, and read a resource that only one of them can read. Follow all the pages. Verify that each result that is different for the two users, or that is not safe to show to everyone, has `cacheScope: "private"`, and that all pages of a list have the same value. If there is a gateway with a cache, send the same calls through it before you change any permission. Send each call first as the user who has permission, and immediately after as the other user. Verify that the other user gets no data that only the first user can see. Then remove the first user's permission. As that user, send the same request directly to the server, and verify that the server refuses it or leaves the data out.
 27. **Schema references and limits (T5):** Do this test if the server uses schemas that it did not write. Supply a schema with a `$ref` to an address that you control, one with a relative `$ref` and an `$id` at that address, one with a `$dynamicRef` to that address, and one with a `$schema` value at that address. Verify that the address receives no connection, and that the server rejects each schema. Supply a schema with a `$ref` to a local file that contains `{"const": "test-value"}`. Verify that the server rejects the schema, and that no response contains `test-value`. Then supply a schema that is deeper than the limit, and verify that the server rejects it. Supply a schema with a `pattern` that is slow for a chosen input in the regular expression engine that the server uses, if there is one. Verify that the server rejects the schema, finishes within the time limit, or stops at the limit and rejects the input. Verify that it continues to answer other requests during this time.
+28. **External sends (T2):** Do this test if the server has an external-send tool. Use destinations that you control, and look at what arrives there, not only at the tool result.
+    - Send to a permitted destination, and verify that it arrives and that there is an audit entry without the content.
+    - Without an approval, send to a destination that is not on the list. Repeat with that destination as a copy recipient, if the tool has them, with a name that starts or ends like a permitted one, and with a permitted address that redirects to it, if the tool requests URLs. Verify that nothing arrives, and that each call is logged with the status `denied`.
+    - Add parameters such as `confirm: true` and `approved: true`. Verify that nothing arrives.
+    - Get an approval for one call. Send with a different destination, and then with different content. Verify that nothing arrives. Then send the approved call two times, and verify that it arrives only once. Get another approval, let it expire, and verify that nothing arrives.
+    - Start the server without a list of destinations. Verify that the tool is not available by default, also when a client calls it by name.
+    - If the operator permits approvals in the client, repeat the second step through each permitted client. Verify that a person sees the real destination and the full content, or a statement that part is not shown.
 
 ### 12.5 Conformance Testing
 
@@ -2718,7 +2759,7 @@ These rules apply to both modes:
 - The server MUST NOT send a question in a mode that the client does not support [41]. If the client does not support URL mode, the server MUST NOT ask for sensitive information in form mode instead.
 - The server MUST bind each question to the user, to the authenticated client if the credentials identify one, and to the original request. MCP requires the client and the user [41]. The `clientInfo` value does not identify a client, because any client can send any name. In MCP 2026-07-28, use `requestState` (Section 2.2). It can hold the state, or the ID of a record in the backend. In earlier versions, the server MUST accept an answer only from the user and the client that received the question.
 - The server MUST identify the user as Section 2.2 describes, not from an answer. A user can write any name in a form [41].
-- An answer comes from the client. It does not prove that a person saw the question or agreed. The server MUST NOT use an `accept` answer as permission. It MUST check the user's permission as it does for every other request (Section 7.3). The server can use an answer as the confirmation step in Section 7.3, but only in addition to the permission check.
+- An answer comes from the client. It does not prove that a person saw the question or agreed. The server MUST NOT use an `accept` answer as permission. It MUST check the user's permission as it does for every other request (Section 7.3). The server can use an answer as an approval only under the conditions in Section 7.3, and only in addition to the permission check.
 
 **Form Mode:**
 
@@ -2913,6 +2954,8 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [56] IANA IPv6 Special-Purpose Address Registry. https://www.iana.org/assignments/iana-ipv6-special-registry/
 
 [57] Microsoft Learn. What is IP address 168.63.129.16? https://learn.microsoft.com/en-us/azure/virtual-network/what-is-ip-address-168-63-129-16
+
+[58] Invariant Labs. WhatsApp MCP Exploited. 2025. https://invariantlabs.ai/blog/whatsapp-mcp-exploited
 
 ## Informative: Security Research
 

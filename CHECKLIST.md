@@ -14,7 +14,8 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] Choose thin adapter or thick server (justify in writing if thick; see SPEC Section 2.1)
 - [ ] Choose transport: stdio or HTTP (see SPEC Section 6)
 - [ ] Define backend authentication mechanism (API key, OAuth, service account; see SPEC Section 7.2)
-- [ ] Enumerate all tools with read / write / destructive classification (see SPEC Section 7.3)
+- [ ] Enumerate all tools with read / write / destructive classification, and mark the external-send tools (see SPEC Section 7.3)
+- [ ] List the permitted destinations of each external-send tool, or leave the tool off (see SPEC Section 7.3)
 - [ ] Document required backend permissions per tool (see SPEC Section 2.5)
 - [ ] Identify all trust boundaries and the validation mechanism at each (see SPEC Section 1.3)
 - [ ] Define what "done" looks like for security review
@@ -36,6 +37,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] `maxItems` on every array parameter (SPEC 3.3)
 - [ ] `enum` used for parameters with known value sets (SPEC 3.1)
 - [ ] Tool annotations set: `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint` (SPEC 4.3)
+- [ ] No tool parameter, such as `confirm`, counts as a confirmation (SPEC 7.3)
 - [ ] Write tools are idempotent, or their timeout errors state that the outcome is unknown and to check the current state (SPEC 4.3)
 
 **Description**
@@ -196,6 +198,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] SSRF tests pass (private IPs, metadata endpoints, DNS rebinding via redirect; SPEC 3.4, 8.1)
 - [ ] Authentication bypass tests pass (missing credentials, invalid tokens; SPEC 7.1)
 - [ ] Tool authorization tests pass (a denied call returns an error, does not run, and is logged; SPEC 7.3, 12.1)
+- [ ] External send tests pass (nothing arrives at an unlisted destination without a person's approval for that exact call; SPEC 7.3, 12.4)
 - [ ] Repeated write tests pass (for tools annotated `idempotentHint: true`, a write sent twice changes state once; SPEC 4.3, 12.1)
 - [ ] Rate limit tests pass (per-tool, global, error message content; SPEC 4.6)
 - [ ] Output sanitization tests pass (error messages, large responses, credential stripping; SPEC 5)

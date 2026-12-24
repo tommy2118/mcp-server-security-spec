@@ -176,10 +176,12 @@ As Simon Willison articulated: the core vulnerability is mixing tools that perfo
 |---|---|
 | Treat all data returned from external APIs as untrusted content | Section 5.4 |
 | Prefer read-only tools; avoid mutations unless strictly necessary | Section 7.3 |
-| Do not expose tools that combine reading untrusted content with performing actions in a single flow | No SPEC.md requirement |
+| Do not let untrusted content choose where a tool sends data | Section 7.3 |
+| Limit where external-send tools can send data, and require a person's approval for other destinations | Section 7.3 |
+| Do not give one session private data, untrusted content, and an external-send tool without approval of each send | Section 7.3 |
 | Strip HTML comments and known injection patterns from returned content where feasible | Section 5.2, 5.4 |
 | Limit tool output size to reduce injection surface area | Section 5.3 |
-| Apply human-in-the-loop confirmation for any destructive or external-facing actions | Section 7.3 |
+| Require additional authorization for destructive actions, such as a person's approval. A tool parameter is not an approval | Section 7.3 |
 
 ### Thin Adapter Status
 
