@@ -12,7 +12,8 @@ This changelog is updated automatically by the [monthly spec update workflow](.g
 
 ### Changed
 
-- Resolved a contradiction between SPEC.md 2.1, which forbade validation beyond the input schema, and 3.2, which required it. A new table in 2.1 names the owner of each check. The server protects itself and its own actions, and the backend decides what is valid and what a user can access
+- Resolved a contradiction between SPEC.md 2.1, which forbade validation beyond the input schema, and 3.2, which required it. A new table in 2.1 names the owner of each check. The server protects itself and its own actions, and the backend decides what is valid and what a user can access. A server without a backend owns every check
+- Added rules to SPEC.md 3.2: the server returns a backend refusal as a tool execution error, and does not report success or try the operation in a different way. If the backend cannot make a necessary check, the server makes it or does not offer the operation
 - Changed two T10 mitigations in THREAT_MODEL.md that told the server to decide which data a user can access. SPEC.md 7.4 gives that decision to the backend
 - Corrected the SPEC.md section numbers in the THREAT_MODEL.md mitigation tables. Mitigations that no section requires now say so
 - Changed the rate limit in THREAT_MODEL.md T9 from 10 to 60 calls per minute, to match SPEC.md 4.6

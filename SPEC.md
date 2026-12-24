@@ -192,14 +192,16 @@ The server still owns the checks that protect the server and its own actions. Th
 | Check | Owner | Section |
 |---|---|---|
 | Does the input match the schema and the size limits? | Server | 3.1, 3.3 |
-| Is a URL, a path, or a command argument safe for the server to use? | Server | 3.2, 3.4, 8.1 |
+| Is a URL, a path, or a command argument safe for the server to use? | Server | 3.2, 3.4, 8.1, 15.4 |
+| Is an opaque token or `requestState` genuine, current, and this user's? | Server | 2.2 |
+| Does a state handle belong to this user? | Server or backend | 2.2 |
 | Can this caller call this tool? | Server, if it restricts tools | 7.3 |
 | Is the call within the rate limits? | Server | 4.6 |
 | Is the output safe to return? | Server | 5 |
 | Does the ID exist, and can this user access it? | Backend | 3.2, 7.4 |
 | Is this change valid, for example a status transition? | Backend | 3.2 |
 
-A server that uses another profile in Section 15 follows the same table for its backend calls. A server that acts without a backend, such as a filesystem server, owns all these checks (Section 15.4).
+A server that uses another profile in Section 15 follows the same table for its backend calls. A server that acts without a backend, such as a filesystem server, is an exception to the thin adapter requirement. It owns all these checks, including the decision about which data a user can access (Section 15.4).
 
 This pattern directly limits the confused deputy attack surface (T10). If the server contains no business logic, there is no logic for an attacker to exploit beyond "invoke a backend operation the server already knows how to invoke." The blast radius of a compromised LLM is bounded by the set of backend operations the server exposes --- no more, no less.
 
@@ -462,7 +464,7 @@ Least privilege limits the blast radius of every threat in the catalog. If the s
 
 #### Section 2 Checklist
 
-- [ ] The server implements the thin adapter pattern: no business logic and no domain validation (2.1)
+- [ ] The server implements the thin adapter pattern: no business logic and no domain validation, or the server has no backend (2.1)
 - [ ] Each check in the Section 2.1 table has the owner that the table names, or the server has no backend and owns them all (2.1)
 - [ ] All tools are stateless --- class methods or pure functions with no mutable instance state (2.2)
 - [ ] No credentials, sessions, or authorization decisions are cached in server memory (2.2)
@@ -534,9 +536,9 @@ A schema is also an input to the validator. This matters most if the server uses
 Schema validation catches structural problems. Other checks catch values that match the schema but are not safe or not valid. Both are required --- this is defense in depth (Section 2.4). Section 2.1 names the owner of each check.
 
 - The server MUST validate the arguments of each call itself. It MUST NOT rely on the client or the LLM to follow the schema.
-- The meaning of each parameter MUST be validated before the operation changes or returns data: that an ID references a resource that the user can access, that a status transition is valid, that a referenced entity exists. For a thin adapter, the backend MUST make these checks, and the server SHOULD NOT repeat them. A second copy of a business rule can disagree with the first.
+- The meaning of each parameter MUST be validated before the operation changes or returns data: that an ID references a resource that the user can access, that a status transition is valid, that a referenced entity exists. For a thin adapter, the backend MUST make these checks, and the server SHOULD NOT repeat them. A second copy of a business rule can disagree with the first. If the backend cannot authorize each user yet, it MUST check access for the server's credential, and the transition steps in Section 7.4 apply.
 - The server MUST return a refusal from the backend as a tool execution error (Section 5.5). It MUST NOT report success or try the operation in a different way.
-- If the backend cannot make a necessary check, the server MAY make it. This exception MUST be documented, and SHOULD end when the backend can make the check.
+- If the backend cannot make a necessary check, the server MUST make it or MUST NOT offer the operation. This is an exception to Section 2.1. It MUST be documented, and SHOULD end when the backend can make the check. For access by each user, follow the transition steps in Section 7.4 instead.
 - If the server acts without a backend, the server MUST make these checks itself (Section 15.4).
 - Tools MUST reject shell metacharacters (`` ` ``, `$`, `|`, `;`, `&`, `\n`, `(`, `)`) when parameters could reach shell execution.
 - Tools MUST reject path traversal sequences (`../`, `..\`, `%2e%2e%2f`, null bytes) when parameters could become file paths.
@@ -1156,7 +1158,7 @@ Tool-level authorization answers "can this client call this tool?" Resource-leve
 
 **Requirements:**
 
-- When the backend supports user-scoped access control, the server SHOULD pass end-user identity to the backend so that the backend can enforce per-user authorization. The MCP server MUST NOT be the system that decides which resources a user can access.
+- When the backend supports user-scoped access control, the server SHOULD pass end-user identity to the backend so that the backend can enforce per-user authorization. If the server has a backend, the MCP server MUST NOT be the system that decides which resources a user can access. A server without a backend MUST make this decision itself (Section 15.4).
 - The server MUST NOT assume that syntactic validity implies authorization. A well-formed `course_id` in a tool call does not mean the caller is authorized to access that course. This is validation (Section 3) vs. authorization --- they are complementary, not interchangeable.
 - The server SHOULD implement allowlists for sensitive resource types. For example, if certain course categories contain restricted content, the server MAY maintain a list of accessible category IDs and reject requests for others before they reach the backend.
 - For multi-tenant backends, the server MUST NOT allow cross-tenant access. Tenant isolation MUST be enforced at the backend, and the server SHOULD pass tenant context explicitly on every request.
@@ -1264,7 +1266,7 @@ When an MCP server connects to third-party services on behalf of users (e.g., a 
 
 - Third-party credentials MUST NOT transit through the MCP client. The server MUST handle credential exchange directly with the third-party service using out-of-band mechanisms (e.g., URL-mode elicitation as defined in the MCP specification [41]). The MCP client is a conduit for tool calls, not a credential broker.
 - The server MUST NOT use the MCP client's credentials to authenticate with third-party services. The client's token authenticates the client to the MCP server (Boundary 2). Third-party authentication is a separate relationship between the server and the third-party service.
-- The server MUST verify that the user who completes a third-party authorization flow is the same user the flow was initiated for. Section 16.3 gives the required checks. Without this verification, an attacker can trick a victim into completing an authorization flow that binds the victim's third-party credentials to the attacker's account --- a phishing attack via the elicitation mechanism (T16 in THREAT_MODEL.md).
+- The server MUST verify that the user who completes a third-party authorization flow is the same user the flow was initiated for. Section 16.3 gives the required checks. Without this verification, an attacker can trick a victim into completing an authorization flow that binds the victim's third-party credentials to the attacker's account --- a phishing attack via the elicitation mechanism (T16).
 - Third-party tokens MUST be stored securely on the server side. They MUST NOT be returned to the client in tool responses or logged. The credential management requirements of Section 7.5 apply equally to third-party tokens.
 - A server that uses more than one third-party authorization server MUST prevent mix-up attacks [48]. If a response has `iss`, the server MUST compare it with the issuer that it recorded for that flow, and MUST reject the response if they differ [46]. It MUST also reject a response without `iss` if the expected authorization server is known to send one. If that authorization server does not send `iss`, the server MUST use a different redirect URI for each authorization server, and MUST verify that the response came to the correct one. RFC 9700 says to use this defense only if there is no other option [48].
 

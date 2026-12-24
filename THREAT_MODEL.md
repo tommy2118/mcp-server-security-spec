@@ -102,7 +102,7 @@ There are four recognized variants:
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Author all tool descriptions internally; do not accept tool descriptions from external sources | Section 4.2, 14.4 |
+| Author all tool descriptions internally; do not accept tool descriptions from external sources | Section 14.4 (review of each change) |
 | Audit tool descriptions for instruction-like patterns (`IMPORTANT`, `MUST`, `always`, `before you`) | Section 4.2, 12.2 |
 | Keep tool descriptions factual and declarative; avoid imperative language | Section 4.2 |
 | Namespace all tools with a unique prefix (e.g., `acme_`) to reduce cross-server shadowing surface | Section 4.1 |
@@ -565,7 +565,7 @@ end
 | If shell execution is unavoidable, use `Open3.capture2` or `Process.spawn` with array arguments (bypasses the shell) | Section 15.4 |
 | Apply `Shellwords.escape` as a defense-in-depth measure when shell invocation cannot be avoided | Section 3.5 |
 | Keep tool parameters from being read as command options. Pass them after the flag that takes a value (`grep -e`) or after `--`, or refuse values that start with `-` | Section 15.4 |
-| Audit all tool implementations for shell invocation patterns | Section 3.5 |
+| Audit all tool implementations for shell invocation patterns | No SPEC.md requirement |
 
 ### Thin Adapter Status
 
@@ -635,7 +635,7 @@ This exfiltrates the server's SSH private key.
 | Never use `eval()`, `instance_eval`, `class_eval`, `send()` with user input | Section 3.5 |
 | Never render user input through template engines (ERB, Liquid) | Section 3.5 |
 | Use static analysis (RuboCop security cops, Brakeman) to detect dynamic evaluation | No SPEC.md requirement |
-| If expression evaluation is genuinely needed, use a sandboxed parser (e.g., a math expression parser, not `eval`) | Section 3.5 |
+| If expression evaluation is genuinely needed, use a sandboxed parser (e.g., a math expression parser, not `eval`) | No SPEC.md requirement |
 
 ### Thin Adapter Status
 
@@ -806,7 +806,7 @@ A client can also send an earlier-version request with a `2026-07-28` version he
 **PARTIALLY MITIGATED.** Authorization is delegated to the backend API, which enforces its own access controls. However:
 
 - The API key used by the MCP server may have broader access than any single end user should have.
-- The MCP server does not independently verify that the requesting user is authorized for the specific data being queried.
+- The backend cannot check which user made the request, because it receives only the server's API key.
 - There is no user identity propagation from the LLM session to the MCP server to the backend API.
 
 This threat is mitigated to the extent that the backend API enforces row-level security. It is *not* mitigated to the extent that the MCP server's API key bypasses those controls.
@@ -1029,9 +1029,9 @@ MCP resources (URIs that return content) and prompts (reusable prompt templates)
 |---|---|
 | Label resource content with provenance metadata so downstream consumers can distinguish trusted from untrusted sources | Section 5.4 |
 | Use structured data formats with labeled fields for resource content, reducing injection surface | Section 5.2, 5.4 |
-| Implement access controls on resources to limit who can modify resource content (content governance) | Section 16.1 |
+| Implement access controls on resources to limit who can modify resource content (content governance) | No SPEC.md requirement |
 | Validate prompt templates for injection patterns before exposing them | Section 16.2 |
-| Prefer static prompt definitions authored by server developers over dynamically sourced templates | Section 16.2 |
+| Prefer static prompt definitions authored by server developers over dynamically sourced templates | No SPEC.md requirement |
 | As a supplementary control, strip HTML comments, hidden text, and instruction-like patterns from resource content (heuristic, not primary defense) | Section 16.1, 5.4 |
 
 ### Thin Adapter Status
@@ -1126,7 +1126,7 @@ This is a social engineering attack that exploits the disconnect between two app
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Requested OAuth scopes MUST be documented and mapped to exposed tools/capabilities | Section 7.6.6, 15.2 |
+| Requested OAuth scopes SHOULD be documented and mapped to exposed tools/capabilities | Section 7.6.6, 15.2 |
 | Destructive or admin scopes MUST correspond to explicitly exposed destructive/admin tool capabilities | Section 7.6.6 |
 | Scope-to-capability mismatch SHOULD fail security review | Section 7.6.6 |
 | Request the minimum OAuth scopes necessary for the advertised tools (scope minimization) | Section 7.6.6 |
