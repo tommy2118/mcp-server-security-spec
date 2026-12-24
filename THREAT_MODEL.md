@@ -26,6 +26,8 @@ Threats are classified using:
 - **CWE** (Common Weakness Enumeration) identifiers where applicable
 - **OWASP MCP Top 10** (2025, beta release) mapping where applicable [16]. The mapping is this document's own reading of the category descriptions. "No direct category" means that no category names the threat. Threats 13 to 16 are not mapped yet. The OWASP detail page for MCP06 uses the title "Intent Flow Subversion"
 
+Each mitigation table names the SPEC.md section that has the requirement. "No SPEC.md requirement" means that the mitigation is advice in this document only.
+
 ---
 
 ## 1. Tool Poisoning
@@ -100,11 +102,11 @@ There are four recognized variants:
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Author all tool descriptions internally; do not accept tool descriptions from external sources | Section 2.1 |
-| Audit tool descriptions for instruction-like patterns (`IMPORTANT`, `MUST`, `always`, `before you`) | Section 2.1 |
-| Keep tool descriptions factual and declarative; avoid imperative language | Section 2.1 |
-| Namespace all tools with a unique prefix (e.g., `acme_`) to reduce cross-server shadowing surface | Section 2.3 |
-| Pin the MCP SDK version to prevent supply chain delivery of poisoned tool schemas | Section 4.1 |
+| Author all tool descriptions internally; do not accept tool descriptions from external sources | Section 14.4 (review of each change) |
+| Audit tool descriptions for instruction-like patterns (`IMPORTANT`, `MUST`, `always`, `before you`) | Section 4.2, 12.2 |
+| Keep tool descriptions factual and declarative; avoid imperative language | Section 4.2 |
+| Namespace all tools with a unique prefix (e.g., `acme_`) to reduce cross-server shadowing surface | Section 4.1 |
+| Pin the MCP SDK version to prevent supply chain delivery of poisoned tool schemas | Section 11.2 |
 
 ### Thin Adapter Status
 
@@ -172,12 +174,12 @@ As Simon Willison articulated: the core vulnerability is mixing tools that perfo
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Treat all data returned from external APIs as untrusted content | Section 2.2 |
-| Prefer read-only tools; avoid mutations unless strictly necessary | Section 2.4 |
-| Do not expose tools that combine reading untrusted content with performing actions in a single flow | Section 2.2 |
-| Strip HTML comments and known injection patterns from returned content where feasible | Section 2.2 |
-| Limit tool output size to reduce injection surface area | Section 3.2 |
-| Apply human-in-the-loop confirmation for any destructive or external-facing actions | Section 2.4 |
+| Treat all data returned from external APIs as untrusted content | Section 5.4 |
+| Prefer read-only tools; avoid mutations unless strictly necessary | Section 7.3 |
+| Do not expose tools that combine reading untrusted content with performing actions in a single flow | No SPEC.md requirement |
+| Strip HTML comments and known injection patterns from returned content where feasible | Section 5.2, 5.4 |
+| Limit tool output size to reduce injection surface area | Section 5.3 |
+| Apply human-in-the-loop confirmation for any destructive or external-facing actions | Section 7.3 |
 
 ### Thin Adapter Status
 
@@ -256,10 +258,10 @@ The root cause is that the MCP protocol's `tools/list` response is not cryptogra
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Pin tool definitions in code; do not dynamically generate tool schemas | Section 2.1 |
-| For HTTP transport: implement schema hashing and reject tools whose schemas change unexpectedly | Section 3.4 |
-| For stdio transport: tool definitions are loaded at process start and cannot change at runtime | Section 3.1 |
-| Log and alert on any `tools/list_changed` notifications | Section 5.1 |
+| Pin tool definitions in code; do not dynamically generate tool schemas | Section 14.4 (review of each change) |
+| For HTTP transport: implement schema hashing and reject tools whose schemas change unexpectedly | No SPEC.md requirement |
+| For stdio transport: tool definitions are loaded at process start and cannot change at runtime | No SPEC.md requirement |
+| Log and alert on any `tools/list_changed` notifications | No SPEC.md requirement |
 
 ### Thin Adapter Status
 
@@ -309,9 +311,9 @@ When multiple MCP servers are connected to the same client, tools are identified
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Namespace all tool names with a unique prefix (e.g., `acme_`) | Section 2.3 |
-| Document expected tool names so operators can detect unexpected duplicates | Section 2.3 |
-| Advise developers to audit their Claude Desktop configuration for untrusted servers | Section 6.2 |
+| Namespace all tool names with a unique prefix (e.g., `acme_`) | Section 4.1 |
+| Document expected tool names so operators can detect unexpected duplicates | No SPEC.md requirement |
+| Advise developers to audit their Claude Desktop configuration for untrusted servers | No SPEC.md requirement |
 
 ### Thin Adapter Status
 
@@ -390,12 +392,12 @@ A second vector is **client registration**. With Client ID Metadata Documents, t
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Validate all URLs against an allowlist of permitted hosts/schemes | Section 3.3 |
-| Block requests to private IP ranges (RFC 1918), link-local (169.254.x.x), and loopback (127.x.x.x) | Section 3.3 |
-| Block requests to cloud metadata endpoints by IP and by hostname | Section 3.3 |
-| Resolve DNS before making requests and re-validate the resolved IP (defeats DNS rebinding) | Section 3.3 |
-| Use an HTTP client that does not follow redirects, or validate redirect targets | Section 3.3 |
-| Restrict outbound requests to HTTPS only | Section 3.3 |
+| Validate all URLs against an allowlist of permitted hosts/schemes | Section 3.4, 8.2 |
+| Block requests to private IP ranges (RFC 1918), link-local (169.254.x.x), and loopback (127.x.x.x) | Section 3.4, 8.1 |
+| Block requests to cloud metadata endpoints by IP and by hostname | Section 3.4, 8.1 |
+| Resolve DNS before making requests and re-validate the resolved IP (defeats DNS rebinding) | Section 3.4, 8.1 |
+| Use an HTTP client that does not follow redirects, or validate redirect targets | Section 3.4 |
+| Restrict outbound requests to HTTPS only | Section 3.4, 8.3 |
 | Apply the SSRF rules to client metadata documents and to the URLs in them | Section 7.6.8 |
 | Do not open addresses from `$schema`, network addresses from `$ref` by default, or local files from a tool schema that the server did not write | Section 3.1 |
 
@@ -484,10 +486,10 @@ end
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Resolve paths to their canonical form using `File.realpath` before use | Section 3.5 |
-| Validate that the resolved path is the allowed base directory or inside it. A plain string-prefix check also accepts a sibling such as `/projects-secret` | Section 3.5 |
-| Use an allowlist of permitted directories rather than a blocklist of disallowed patterns | Section 3.5 |
-| Never pass user-supplied paths directly to file operations | Section 3.5 |
+| Resolve paths to their canonical form using `File.realpath` before use | Section 3.5, 15.4 |
+| Validate that the resolved path is the allowed base directory or inside it. A plain string-prefix check also accepts a sibling such as `/projects-secret` | Section 3.5, 15.4 |
+| Use an allowlist of permitted directories rather than a blocklist of disallowed patterns | Section 15.4 |
+| Never pass user-supplied paths directly to file operations | Section 3.5, 15.4 |
 
 ### Thin Adapter Status
 
@@ -563,7 +565,7 @@ end
 | If shell execution is unavoidable, use `Open3.capture2` or `Process.spawn` with array arguments (bypasses the shell) | Section 15.4 |
 | Apply `Shellwords.escape` as a defense-in-depth measure when shell invocation cannot be avoided | Section 3.5 |
 | Keep tool parameters from being read as command options. Pass them after the flag that takes a value (`grep -e`) or after `--`, or refuse values that start with `-` | Section 15.4 |
-| Audit all tool implementations for shell invocation patterns | Section 3.5 |
+| Audit all tool implementations for shell invocation patterns | No SPEC.md requirement |
 
 ### Thin Adapter Status
 
@@ -632,8 +634,8 @@ This exfiltrates the server's SSH private key.
 |---|---|
 | Never use `eval()`, `instance_eval`, `class_eval`, `send()` with user input | Section 3.5 |
 | Never render user input through template engines (ERB, Liquid) | Section 3.5 |
-| Use static analysis (RuboCop security cops, Brakeman) to detect dynamic evaluation | Section 4.2 |
-| If expression evaluation is genuinely needed, use a sandboxed parser (e.g., a math expression parser, not `eval`) | Section 3.5 |
+| Use static analysis (RuboCop security cops, Brakeman) to detect dynamic evaluation | No SPEC.md requirement |
+| If expression evaluation is genuinely needed, use a sandboxed parser (e.g., a math expression parser, not `eval`) | No SPEC.md requirement |
 
 ### Thin Adapter Status
 
@@ -697,13 +699,13 @@ In the MCP context, three amplification vectors exist:
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Implement per-tool rate limiting (e.g., max 10 calls per minute per tool) | Section 3.2 |
-| Set maximum response size limits to control token amplification | Section 3.2 |
-| Return clear, non-retryable error responses (include `isRetryable: false` in error metadata) | Section 3.2 |
-| Implement circuit breaker pattern: after N consecutive errors, stop accepting requests for a cooldown period | Section 3.2 |
-| Paginate large responses with explicit `hasNextPage` / `cursor` semantics rather than returning everything at once | Section 3.2 |
-| Set upstream API budget alerts and hard limits | Section 5.2 |
-| Log and alert on unusual call volumes | Section 5.1 |
+| Implement per-tool rate limiting (recommended: 60 calls per minute per tool) | Section 4.6 |
+| Set maximum response size limits to control token amplification | Section 5.3 |
+| Return clear, non-retryable error responses (include `isRetryable: false` in error metadata) | Section 4.6 (error text only) |
+| Implement circuit breaker pattern: after N consecutive errors, stop accepting requests for a cooldown period | No SPEC.md requirement |
+| Paginate large responses with explicit `hasNextPage` / `cursor` semantics rather than returning everything at once | Section 5.3 |
+| Set upstream API budget alerts and hard limits | No SPEC.md requirement |
+| Log and alert on unusual call volumes | Section 9.1, 14.3 |
 | Limit schema depth and validation time, and the number of open subscriptions | Section 3.1, 16.1 |
 
 ### Thin Adapter Status
@@ -786,9 +788,9 @@ A client can also send an earlier-version request with a `2026-07-28` version he
 | Check permission again before each subscription notification, and end the stream when the credential expires | Section 16.1 |
 | Apply the principle of least privilege to backend API keys | Section 2.5 |
 | Scope API keys to the minimum required data access (e.g., per-organization keys) | Section 2.5 |
-| Implement authorization checks in the MCP server itself, not just in the backend API | Section 2.5 |
-| Validate that tool parameters (organization IDs, user IDs) match the authenticated user's authorized scope | Section 2.5 |
-| Log all data access with the requesting user's identity and the resources accessed | Section 5.1 |
+| In the server, check which tools the caller can call. Do not rely on this check to protect data | Section 2.1, 7.3 |
+| In the backend, check that the user can access the organization, user, or record that a tool parameter names. The server passes the user's identity | Section 2.1, 7.4 |
+| Log all data access with the requesting user's identity and the resources accessed | Section 9.1, 9.5 |
 | Reject a request that uses MCP 2026-07-28 when a required header is missing, repeated, or different from the body | Section 6.2 |
 | In a gateway that makes a security decision, deny by default, and permit only values that the gateway finds and recognizes | Section 6.2 |
 | In a gateway that authorizes from `Mcp-Method` or `Mcp-Name`, reject each request that does not name MCP 2026-07-28 in both the header and the body | Section 6.2 |
@@ -797,14 +799,14 @@ A client can also send an earlier-version request with a `2026-07-28` version he
 | If a gateway makes a security decision, do not let clients reach the server without it | Section 6.2 |
 | Do not run operations in a protocol version that the operator does not accept | Section 6.2 |
 | In an authorization proxy, get the user's consent for each client before the flow goes to the third party, whether the client registered itself or uses a metadata document | Section 7.6.4 |
-| Consider user-level authentication flow where the MCP server obtains credentials on behalf of the specific user | Section 2.5 |
+| Consider user-level authentication flow where the MCP server obtains credentials on behalf of the specific user | Section 7.4 |
 
 ### Thin Adapter Status
 
 **PARTIALLY MITIGATED.** Authorization is delegated to the backend API, which enforces its own access controls. However:
 
 - The API key used by the MCP server may have broader access than any single end user should have.
-- The MCP server does not independently verify that the requesting user is authorized for the specific data being queried.
+- The backend cannot check which user made the request, because it receives only the server's API key.
 - There is no user identity propagation from the LLM session to the MCP server to the backend API.
 
 This threat is mitigated to the extent that the backend API enforces row-level security. It is *not* mitigated to the extent that the MCP server's API key bypasses those controls.
@@ -943,13 +945,13 @@ Attack vectors include:
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Pin exact dependency versions in `Gemfile.lock` (already standard practice with Bundler) | Section 4.1 |
-| Minimize the number of production dependencies | Section 4.1 |
-| Run automated vulnerability scanning (`bundle audit`, Dependabot, or Snyk) | Section 4.1 |
-| Review dependency update diffs before merging | Section 4.1 |
-| Monitor for new CVEs affecting MCP ecosystem packages | Section 4.1 |
-| Consider vendoring critical dependencies (e.g., the `mcp` gem) for maximum control | Section 4.1 |
-| Use RubyGems.org multi-factor authentication for any packages you publish | Section 4.1 |
+| Pin exact dependency versions in `Gemfile.lock` (already standard practice with Bundler) | Section 11.2 |
+| Minimize the number of production dependencies | Section 11.1 |
+| Run automated vulnerability scanning (`bundle audit`, Dependabot, or Snyk) | Section 11.3 |
+| Review dependency update diffs before merging | Section 11.2 |
+| Monitor for new CVEs affecting MCP ecosystem packages | Section 11.3 |
+| Consider vendoring critical dependencies (e.g., the `mcp` gem) for maximum control | No SPEC.md requirement |
+| Use RubyGems.org multi-factor authentication for any packages you publish | No SPEC.md requirement |
 
 ### Thin Adapter Status
 
@@ -1027,9 +1029,9 @@ MCP resources (URIs that return content) and prompts (reusable prompt templates)
 |---|---|
 | Label resource content with provenance metadata so downstream consumers can distinguish trusted from untrusted sources | Section 5.4 |
 | Use structured data formats with labeled fields for resource content, reducing injection surface | Section 5.2, 5.4 |
-| Implement access controls on resources to limit who can modify resource content (content governance) | Section 16.1 |
+| Implement access controls on resources to limit who can modify resource content (content governance) | No SPEC.md requirement |
 | Validate prompt templates for injection patterns before exposing them | Section 16.2 |
-| Prefer static prompt definitions authored by server developers over dynamically sourced templates | Section 16.2 |
+| Prefer static prompt definitions authored by server developers over dynamically sourced templates | No SPEC.md requirement |
 | As a supplementary control, strip HTML comments, hidden text, and instruction-like patterns from resource content (heuristic, not primary defense) | Section 16.1, 5.4 |
 
 ### Thin Adapter Status
@@ -1078,8 +1080,8 @@ The MCP specification does not require clients to re-verify tool definitions bef
 |---|---|
 | Clients should re-verify tool schemas before invocation and re-prompt users if schemas have changed | Client-side responsibility |
 | Implement tool definition versioning (hash or version number) so clients can detect changes | Server-side defense-in-depth |
-| Maintain an audit trail for definition changes so that changes are detectable after the fact | Section 9 |
-| For stdio transport: tool definitions loaded at process start cannot change at runtime, eliminating this vector | Section 6.1 |
+| Maintain an audit trail for definition changes so that changes are detectable after the fact | Section 14.4 (review of each change) |
+| For stdio transport: tool definitions loaded at process start cannot change at runtime, eliminating this vector | No SPEC.md requirement |
 
 ### Thin Adapter Status
 
@@ -1124,10 +1126,10 @@ This is a social engineering attack that exploits the disconnect between two app
 
 | Mitigation | SPEC.md Reference |
 |---|---|
-| Requested OAuth scopes MUST be documented and mapped to exposed tools/capabilities | Section 7.6, 15.2 |
-| Destructive or admin scopes MUST correspond to explicitly exposed destructive/admin tool capabilities | Section 7.6 |
-| Scope-to-capability mismatch SHOULD fail security review | Section 12 |
-| Request the minimum OAuth scopes necessary for the advertised tools (scope minimization) | Section 7.6 |
+| Requested OAuth scopes SHOULD be documented and mapped to exposed tools/capabilities | Section 7.6.6, 15.2 |
+| Destructive or admin scopes MUST correspond to explicitly exposed destructive/admin tool capabilities | Section 7.6.6 |
+| Scope-to-capability mismatch SHOULD fail security review | Section 7.6.6 |
+| Request the minimum OAuth scopes necessary for the advertised tools (scope minimization) | Section 7.6.6 |
 | Clients should display scope analysis to users, comparing requested scopes to tool descriptions | Client-side responsibility |
 | Authorization servers should warn on unusually broad scope requests | Authorization server responsibility |
 | Implement token audience validation so tokens are bound to the specific MCP server | Section 7.6.1 |

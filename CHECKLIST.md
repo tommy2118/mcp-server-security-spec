@@ -47,7 +47,8 @@ Copy this checklist into your project's issue tracker or planning document at th
 
 **Validation**
 
-- [ ] Server-side validation implemented beyond schema (injection patterns, semantic validity) (SPEC 3.2)
+- [ ] The server validates the arguments of each call itself (SPEC 3.2)
+- [ ] The backend validates the meaning of each parameter, or the server does if it acts without a backend. Exceptions are documented (SPEC 2.1, 3.2)
 - [ ] Shell metacharacters rejected where parameters could reach shell execution (SPEC 3.2)
 - [ ] Path traversal sequences rejected where parameters could become file paths (SPEC 3.2)
 - [ ] No tool input interpolated into SQL, shell commands, code evaluation, or GraphQL strings (SPEC 3.5)
