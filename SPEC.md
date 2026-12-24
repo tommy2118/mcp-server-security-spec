@@ -2329,7 +2329,7 @@ Credential rotation is a matter of when, not if. Keys leak. Employees leave. Dep
 1. Generate new credential in the backend system
 2. Update MCP server's environment or secrets manager to use new credential immediately
 3. HTTP server: copy the logs of each instance to immutable storage, then restart it, or confirm that it has read new credential.
-   Stdio server: do not wait. Tell users to restart their clients, and go to step 4
+   Stdio server: tell users to save the server's logs and then restart their clients. Do not wait for them. Go to step 4
 4. Revoke old credential in the backend system immediately
 5. Verify server operates correctly with new credential
 6. Begin incident response procedure (Section 14.1)
