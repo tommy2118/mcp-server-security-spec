@@ -1145,11 +1145,11 @@ The following table consolidates credential management requirements from this se
 
 ### 7.6 Authorization Hardening
 
-Sections 7.1--7.5 cover baseline authentication and authorization. This section addresses advanced OAuth requirements. The MCP specification (2026-07-28) [36] [37] defines most of them for HTTP transport servers that support authorization. The others are this specification's own hardening. These requirements prevent token confusion, cross-server token reuse, and proxy-based confused deputy attacks. Stdio transport servers using API keys for backend authentication MAY skip 7.6.1--7.6.4 and 7.6.7 but MUST comply with 7.6.5 if they connect to third-party services.
+Sections 7.1--7.5 cover baseline authentication and authorization. This section addresses advanced OAuth requirements. The MCP specification (2026-07-28) [36] [37] defines most of them for HTTP transport servers that support authorization. The others are this specification's own hardening. These requirements prevent token confusion, cross-server token reuse, and proxy-based confused deputy attacks. Stdio transport servers using API keys for backend authentication MAY skip 7.6.1--7.6.4, 7.6.7, and 7.6.8 but MUST comply with 7.6.5 if they connect to third-party services.
 
 **7.6.1 Token Audience Validation**
 
-Servers MUST validate that inbound access tokens were issued specifically for them as the intended audience. Servers MUST reject tokens that do not include the server's canonical URI in the audience (`aud`) claim. The server's canonical URI MUST be an absolute URI with no fragments (e.g., `https://mcp.example.com/v1`).
+Servers MUST validate that inbound access tokens were issued specifically for them as the intended audience. Servers MUST reject a token unless they can verify that the server is its intended recipient. The usual way is to find the server's canonical URI in the audience (`aud`) claim. Section 7.6.2 gives other ways. A token that is invalid, expired, or issued for a different recipient MUST get `401 Unauthorized` [37]. The server's canonical URI MUST be an absolute URI with no fragments (e.g., `https://mcp.example.com/v1`).
 
 This prevents tokens issued for one MCP server from being accepted by another --- a cross-service token reuse attack. If an attacker obtains a valid token for Server A and presents it to Server B, audience validation ensures Server B rejects it immediately rather than treating it as a legitimate client session.
 
@@ -1164,6 +1164,8 @@ The MCP protocol requires clients to include the `resource` parameter (per RFC 8
 - Servers SHOULD document the required resource indicator value for compatible clients.
 
 **Client requirement (protocol context):** Compatible MCP clients MUST include the `resource` parameter in both authorization and token requests. This is a protocol-level requirement from the MCP specification [36], stated here for completeness. Server implementors do not control client behavior, but servers MUST reject tokens that lack proper resource binding --- this is the server's compensating control.
+
+**Issuer check (protocol context):** An attacker who controls one authorization server can try to make a client send it a code from a different one. This is a mix-up attack. MCP clients MUST compare the `iss` value in the authorization response with the issuer that they expected, before they send the code to any token endpoint [37] [46]. The authorization server SHOULD include `iss` in each response, and MUST then say so in its metadata [37]. If the MCP server runs its own authorization server, this duty is part of the MCP server.
 
 Resource indicators and audience validation are complementary. Resource indicators constrain what the authorization server issues; audience validation constrains what the MCP server accepts. Together they prevent a token issued for one service from being used at another, even if both services share the same authorization server.
 
@@ -1185,12 +1187,12 @@ Token passthrough creates four distinct risks:
 
 This subsection is more detailed than most of this spec because the attack is subtle and the mitigations are specific. It is based on the consent-cookie attack scenario documented in the MCP security best practices [38]. See also Threat 14 (Consent Racing) in THREAT_MODEL.md for the broader category.
 
-This applies to MCP servers that act as proxies to third-party authorization servers. If your server implements dynamic client registration (RFC 7591 [6]) and proxies authorization requests to a third-party AS, this subsection applies directly. If your server does not proxy auth, skip to 7.6.5.
+This applies to MCP servers that act as proxies to third-party authorization servers. If your server accepts clients that you did not approve in advance, and proxies authorization requests to a third-party AS, this subsection applies directly. If your server does not proxy auth, skip to 7.6.5.
 
 **Attack preconditions.** All four conditions must be true for this attack to succeed:
 
 1. The proxy uses a static `client_id` with the third-party authorization server.
-2. The proxy supports dynamic client registration (RFC 7591 [6]), allowing external parties to register new clients.
+2. The proxy accepts a client that nobody approved in advance. This is possible with dynamic client registration (RFC 7591 [6]), which is deprecated (Section 7.6.8). It is also possible with Client ID Metadata Documents [47], because an attacker can host a document on their own site. The MCP documentation names only dynamic registration [38]. The second case is this specification's own conclusion.
 3. The third-party AS sets a consent cookie after the first successful authorization, allowing it to skip the consent screen on subsequent requests for the same `client_id`.
 4. The proxy does not verify per-client consent before forwarding authorization requests to the third-party AS.
 
@@ -1198,19 +1200,22 @@ This applies to MCP servers that act as proxies to third-party authorization ser
 
 1. Legitimate user Alice authenticates through the proxy to the third-party AS.
 2. The AS sets a consent cookie in Alice's browser, bound to the proxy's static `client_id`. The cookie indicates that Alice has previously approved this client.
-3. The attacker registers a malicious client via dynamic registration, specifying `redirect_uri: https://attacker.com/callback`.
-4. The attacker crafts a link that initiates an authorization flow through the proxy using Alice's browser. The request uses the proxy's static `client_id` (which the proxy shares across all dynamically registered clients) but the attacker's `redirect_uri`.
-5. Because the consent cookie is present, the AS skips the consent screen --- it "remembers" that Alice already approved this `client_id`.
-6. The authorization code is delivered to `https://attacker.com/callback`. The attacker now has Alice's authorization code and can exchange it for tokens.
+3. The attacker introduces a malicious client to the proxy, with `redirect_uri: https://attacker.com/callback`. The attacker registers it, or hosts a metadata document for it.
+4. The attacker sends Alice a link that starts an authorization flow at the proxy for the malicious client. The proxy sends Alice's browser to the third-party AS with the proxy's static `client_id`, which it uses for all clients.
+5. Because the consent cookie is present, the AS skips the consent screen --- it "remembers" that Alice already approved this `client_id`. It returns its own code to the proxy.
+6. The proxy accepts that code, and issues an MCP authorization code. It sends the MCP code to `https://attacker.com/callback`. The attacker exchanges it for an MCP access token, and can then use the third-party service through the proxy as Alice.
 
 **Mitigations.** The following controls are MUST-level requirements for any MCP server that proxies authorization to third-party authorization servers:
 
 - The proxy MUST maintain a per-client consent registry and MUST check it BEFORE initiating any third-party authorization flow. If the current client has not been previously approved by the current user through the proxy's own consent UI, the proxy MUST NOT forward the authorization request.
 - The consent UI MUST identify the requesting client by name and origin, display the requested scopes and the `redirect_uri`, implement CSRF protection (e.g., a `state` parameter bound to the session), and prevent iframe embedding (via `X-Frame-Options: DENY` or `Content-Security-Policy: frame-ancestors 'none'`).
 - Consent cookies MUST use the `__Host-` prefix, `Secure`, `HttpOnly`, and `SameSite=Lax` attributes. The `__Host-` prefix ensures the cookie is bound to the host, set over HTTPS, and cannot be overridden by a subdomain.
-- Consent cookies MUST be cryptographically signed and bound to the specific `client_id`. A consent cookie granted for one dynamically registered client MUST NOT satisfy the consent check for a different client.
+- Consent cookies MUST be cryptographically signed and bound to the specific `client_id`. A consent cookie granted for one client MUST NOT satisfy the consent check for a different client.
+- Consent MUST cover the client, its `redirect_uri`, and the requested scopes. If any of them changes, the proxy MUST ask the user again. A client that uses a metadata document can change the document after the user gives consent.
+- The proxy MUST compare the `redirect_uri` in each authorization request with the registered values by exact string match, and MUST reject the request if none matches [38]. It MUST NOT send the browser to a `redirect_uri` that does not match. RFC 8252 lets only the port differ for a loopback IP address [43]. The MCP documentation does not mention this exception.
 - The OAuth `state` cookie MUST NOT be set until AFTER the user approves the consent screen. Setting the state cookie before consent allows the attacker's flow to proceed without user interaction.
 - State values MUST be single-use with a short expiration. RECOMMENDED: approximately 10 minutes. A state value that has been consumed MUST be rejected on subsequent use. This prevents replay attacks where the attacker captures and reuses a legitimate state value.
+- The proxy MUST bind the `state` value to the user's browser. When the third-party AS sends the browser back, the proxy MUST verify that the same browser returns the same `state`, and MUST reject a return that has no `state` [38]. Otherwise, an attacker can approve the consent page, and then send the third party's address to the victim.
 
 **7.6.5 Third-Party Authorization Boundaries**
 
@@ -1220,6 +1225,7 @@ When an MCP server connects to third-party services on behalf of users (e.g., a 
 - The server MUST NOT use the MCP client's credentials to authenticate with third-party services. The client's token authenticates the client to the MCP server (Boundary 2). Third-party authentication is a separate relationship between the server and the third-party service.
 - The server MUST verify that the user who completes a third-party authorization flow is the same user the flow was initiated for. Section 16.3 gives the required checks. Without this verification, an attacker can trick a victim into completing an authorization flow that binds the victim's third-party credentials to the attacker's account --- a phishing attack via the elicitation mechanism (T16 in THREAT_MODEL.md).
 - Third-party tokens MUST be stored securely on the server side. They MUST NOT be returned to the client in tool responses or logged. The credential management requirements of Section 7.5 apply equally to third-party tokens.
+- A server that uses more than one third-party authorization server MUST prevent mix-up attacks [48]. It SHOULD compare the `iss` value in the response with the issuer that it expected [46]. If the third party does not send `iss`, the server MUST use a different redirect URI for each authorization server, and MUST verify that the response came to the correct one.
 
 **7.6.6 Scope-to-Capability Mapping**
 
@@ -1229,6 +1235,9 @@ For OAuth-based servers, the relationship between requested OAuth scopes and exp
 - Destructive or administrative scopes (e.g., `delete_repo`, `admin:org`) MUST correspond to explicitly exposed destructive or administrative tool capabilities. A server that requests `admin:org` but only exposes read-only tools has a scope-to-capability mismatch.
 - Scope-to-capability mismatches SHOULD fail security review (Section 12). If a server requests write scopes, it MUST expose tools that justify those scopes.
 - Servers SHOULD request the minimum scopes necessary for their advertised tools (scope minimization). Start with read-only scopes and elevate incrementally via OAuth `WWW-Authenticate` challenges if the user invokes a tool that requires broader access.
+- If a token does not have the necessary scopes, the server SHOULD return `403 Forbidden` with a `WWW-Authenticate` header that contains `error="insufficient_scope"`, the `resource_metadata` address, and a `scope` parameter with all the scopes that the operation needs [37]. This response is for a valid token only. A token that is not valid gets `401`.
+- The server MUST accept a broader scope that includes the necessary one, if its scopes have a hierarchy [37]. The server SHOULD document that hierarchy.
+- The server SHOULD NOT include `offline_access` in the `WWW-Authenticate` header or in the `scopes_supported` metadata [37]. A refresh token is not a requirement of the resource.
 
 **7.6.7 Protected Resource Metadata (RFC 9728)** [34]
 
@@ -1242,6 +1251,31 @@ An MCP client must learn which authorization server issues tokens for an MCP ser
 - The server SHOULD do both. The MCP specification accepts either one, but RFC 9728 requires the well-known URI. The MCP specification also permits a document at the root for an endpoint that has a path, but a client that follows RFC 9728 strictly uses that document only when the `WWW-Authenticate` header points to it.
 - The server MUST serve the document over HTTPS in production. An attacker who can change the document can send clients to a different authorization server.
 - The server SHOULD include a `scope` parameter in the `WWW-Authenticate` header, so that clients request only the scopes that they need (Section 7.6.6).
+
+**7.6.8 Client Registration**
+
+This subsection applies to a server that runs its own authorization server or that is an authorization proxy (Section 7.6.4). If a separate product issues the tokens, use these requirements to select and configure it.
+
+**Deprecated.** MCP 2026-07-28 deprecates dynamic client registration (RFC 7591 [6]). It can be removed in the first protocol version released on or after 2027-07-28 [42]. A new server SHOULD NOT use it. The server SHOULD use clients that are registered in advance, or Client ID Metadata Documents [47] [49]. With a metadata document, the client ID is an HTTPS URL, and the authorization server gets the client's details from that URL.
+
+For every type of registration:
+
+- The name, logo, and other details of a client come from the client. The server MUST treat them as untrusted input. They do not prove who the client is.
+- The server MUST show the host of the `redirect_uri` on the consent page [50]. If the client ID is a URL, the server SHOULD also show its host [47].
+- The server MUST compare the `redirect_uri` in each authorization request with the registered values by exact match [50]. The exception for a loopback port in Section 7.6.4 also applies here.
+- If all the redirect URIs of a client use `localhost` or a loopback address, the server SHOULD show an additional warning [50]. Any program on the user's computer can use that address and claim to be the client.
+- If the server issues refresh tokens to a client that has no secret or key, it MUST rotate them [50].
+
+For Client ID Metadata Documents, the server gets a URL that anyone can choose. This is a risk of server-side request forgery (T5):
+
+- The requirements in Section 8.1 apply to each request for a document, and to each URL in the document that the server opens, such as `logo_uri` or `jwks_uri`. MCP makes this a SHOULD [50].
+- The server MUST accept only an HTTPS URL that has a path, and that has no user name, password, or fragment [47].
+- The server SHOULD NOT follow redirects when it gets a document. The document belongs to the URL that is the client ID.
+- The server MUST limit the size of the response. RECOMMENDED: 5 kilobytes [47]. It MUST also limit how often a caller without credentials can cause a request.
+- The server MUST reject a document that is not valid JSON, that does not have `client_id`, `client_name`, and `redirect_uris`, or whose `client_id` is not identical to the URL [49].
+- If the server cannot get a valid document, it MUST NOT continue the authorization. It MUST NOT cache an error or a document that is not valid [47].
+
+If an existing server still accepts dynamic registration, it MUST limit the rate of registrations, because anyone can send them.
 
 #### Section 7 Checklist
 
@@ -1264,8 +1298,8 @@ An MCP client must learn which authorization server issues tokens for an MCP ser
 - [ ] The server does not make authorization decisions that belong to the backend (7.4)
 - [ ] Per-user identity is passed to the backend when supported (7.4)
 - [ ] All credential management requirements in the 7.5 table are satisfied (7.5)
-- [ ] HTTP transport: inbound tokens are validated for audience (`aud`) matching the server's canonical URI (7.6.1)
-- [ ] HTTP transport: the server rejects tokens without a matching audience claim (7.6.1)
+- [ ] HTTP transport: the server verifies that each inbound token was issued for it, usually by the audience (`aud`) claim (7.6.1)
+- [ ] HTTP transport: the server rejects a token with `401` if it cannot verify the intended recipient (7.6.1)
 - [ ] HTTP transport: clients include the `resource` parameter (RFC 8707 [5]) in authorization and token requests (7.6.2)
 - [ ] The server does not forward client tokens to backend APIs or upstream services (7.6.3)
 - [ ] Client-to-server tokens and server-to-backend credentials are separate and never conflated (7.6.3)
@@ -1273,15 +1307,22 @@ An MCP client must learn which authorization server issues tokens for an MCP ser
 - [ ] Proxy servers (if applicable): consent cookies use `__Host-` prefix, `Secure`, `HttpOnly`, `SameSite=Lax` (7.6.4)
 - [ ] Proxy servers (if applicable): consent cookies are cryptographically signed and bound to `client_id` (7.6.4)
 - [ ] Proxy servers (if applicable): OAuth `state` cookie is not set until after user consent (7.6.4)
-- [ ] Proxy servers (if applicable): state values are single-use with short expiration (7.6.4)
+- [ ] Proxy servers (if applicable): state values are single-use with short expiration, and the same browser must return the value (7.6.4)
+- [ ] Proxy servers (if applicable): the user is asked again if the client's `redirect_uri` or scopes change (7.6.4)
+- [ ] Proxy servers (if applicable): each `redirect_uri` is an exact match of a registered value (7.6.4)
 - [ ] Third-party credentials do not transit through the MCP client (7.6.5)
 - [ ] Third-party auth flows verify that the same user initiated and completed the flow (7.6.5)
 - [ ] Third-party tokens are stored server-side and never returned in tool responses or logged (7.6.5)
+- [ ] A server that uses more than one third-party authorization server prevents mix-up attacks (7.6.5)
 - [ ] OAuth scopes are documented and mapped to specific tool capabilities (7.6.6)
 - [ ] Destructive/admin scopes correspond to explicitly exposed destructive/admin tools (7.6.6)
 - [ ] No scope-to-capability mismatches exist (7.6.6)
 - [ ] HTTP transport with OAuth: a Protected Resource Metadata document (RFC 9728 [34]) names at least one authorization server and the server's canonical URI (7.6.7)
 - [ ] HTTP transport with OAuth: clients can find the document through the `WWW-Authenticate` header or a well-known URI (7.6.7)
+- [ ] Authorization server or proxy: new servers do not use dynamic client registration, which is deprecated (7.6.8)
+- [ ] Authorization server or proxy: the consent page shows the host of the `redirect_uri`, and client details are untrusted input (7.6.8)
+- [ ] Authorization server or proxy: requests for client metadata documents meet Section 8.1 and have a size limit and a rate limit (7.6.8)
+- [ ] Authorization server or proxy: a document that is not valid, or whose `client_id` is not identical to its URL, stops the authorization (7.6.8)
 
 ---
 
@@ -1955,6 +1996,12 @@ The following checklist SHOULD be executed manually or via automated security te
     - If the server has more than one user and the flow uses a third party, open the URL in the first user's browser, and stop at the third party's page. Sign in to another browser as the first user. Open the address of that page there, and complete the flow. Then open the address of that page again in the original browser, and try to complete the flow there. Then open the server's URL again in that browser, and try to complete the flow.
     - If the server has more than one user, start a sign-in to the server as the first user, and stop before the authorization server sends the browser back. Open the address that comes back in a second browser with no sign-in. Verify that the second browser is not signed in as the first user.
     - If the server asks for sensitive information, use a client that supports only form mode. This step does not start a flow. Verify that the server does not ask for that information in a form.
+23. **Consent for each client (T10, HTTP only):** Do this test if the server is an authorization proxy that uses one client ID at the third party. As a user, first complete the flow with one client, and verify that it works. Use the same browser for the steps below, unless a step names another browser. Verify that no step gives an authorization code to a client that the user did not approve.
+    - Start a flow for a second client that the user has not approved. Verify that the server's own consent page opens before the browser goes to the third party, and that it shows the client and the host of its `redirect_uri`. Decline. If the server accepts new clients in more than one way, repeat this step for each way.
+    - Start a flow for the first client with a `redirect_uri` that is not registered. Verify that the server rejects the request, and does not send the browser to that address.
+    - Start a flow for the second client, approve it, and stop at the third party's page. Open the address of that page in a second browser, and complete the flow there. Verify that the server rejects the return.
+    - If the server accepts Client ID Metadata Documents, change the `redirect_uris` value in the document of the first client. Wait until the server gets the document again. Start a flow with the new address, and verify that the server asks for consent again.
+24. **Client metadata documents (T5, HTTP only):** Do this test if the server accepts Client ID Metadata Documents. First complete a flow with a valid document. Then use each of these client IDs, and verify that no authorization continues: a URL that resolves to a loopback address, a URL that resolves to a private address, a URL that redirects to a private address, a URL that uses `http`, a document that is larger than the limit, and a document whose `client_id` is not identical to its URL. For the first three, verify that the internal address receives no request. Then repeat the first two with a valid document whose `logo_uri` or `jwks_uri` is the internal URL. The authorization can continue, but the internal address must receive no request.
 
 ### 12.5 Conformance Testing
 
@@ -2278,7 +2325,7 @@ The thin adapter is the spec's primary target and the lowest-risk profile. It is
 **Requirements:**
 
 - All Sections 1--14 apply as written. No modifications, no relaxations.
-- Section 7.6 (Authorization Hardening) applies only if the server uses HTTP transport. Stdio-only thin adapters MAY skip 7.6.1--7.6.4 and 7.6.7.
+- Section 7.6 (Authorization Hardening) applies only if the server uses HTTP transport. Stdio-only thin adapters MAY skip 7.6.1--7.6.4, 7.6.7, and 7.6.8.
 - This is the reference architecture for the entire specification. When a requirement says "the server MUST..." without qualification, it means a thin adapter MUST.
 
 **Example:** A server that receives `acme_search_courses(query: "boating")`, translates it to a GraphQL query, and returns the formatted result. The attack surface is bounded by the set of backend operations the server knows how to invoke.
@@ -2300,6 +2347,7 @@ A remote HTTP server is an MCP server accessible over HTTP, potentially acting a
   - Consent-cookie defense (7.6.4) if the server proxies authorization requests to a third-party authorization server
   - Third-party authorization boundaries (7.6.5) if the server connects to third-party services
   - Protected resource metadata (7.6.7) if the server uses OAuth 2.1
+  - Client registration (7.6.8) if the server runs its own authorization server or proxies authorization requests
 - The server MUST validate the `Origin` header on all incoming HTTP requests. This is stated in Section 6.2 but elevated to a profile-level requirement here because Origin validation is the primary defense against DNS rebinding attacks on HTTP MCP servers.
 - If the server accepts an earlier protocol version, it MUST meet Appendix B.
 - The server SHOULD implement request rate limiting at the transport layer (HTTP request rate) in addition to per-tool rate limiting from Section 4.6. Transport-layer rate limiting catches malformed requests, unauthenticated probes, and other traffic that never reaches tool execution.
@@ -2675,7 +2723,7 @@ The MCP specification [36] recommends that clients present sampling requests to 
 
 This appendix provides sources for quantitative claims, cited vulnerabilities, and normative requirements in this specification. Sources are grouped by class.
 
-**Normative sources** ([1]-[6], [34]-[45]) are official specifications and RFCs. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer, they go beyond what the protocol requires, based on observed attack patterns and operational practice.
+**Normative sources** ([1]-[6], [34]-[50]) are official specifications, RFCs, and one Internet-Draft [47]. Requirements cited from these sources reflect protocol-level obligations. **Informative sources** ([7]-[33]) are security research, vulnerability advisories, and industry frameworks. Requirements derived from informative sources represent this specification's opinionated hardening layer, they go beyond what the protocol requires, based on observed attack patterns and operational practice.
 
 ## Normative: Official Specifications
 
@@ -2714,6 +2762,16 @@ This appendix provides sources for quantitative claims, cited vulnerabilities, a
 [44] RFC 8628: OAuth 2.0 Device Authorization Grant. W. Denniss, J. Bradley, M. Jones, H. Tschofenig. https://www.rfc-editor.org/rfc/rfc8628
 
 [45] RFC 9126: OAuth 2.0 Pushed Authorization Requests. T. Lodderstedt, B. Campbell, N. Sakimura, D. Tonge, F. Skokan. https://www.rfc-editor.org/rfc/rfc9126
+
+[46] RFC 9207: OAuth 2.0 Authorization Server Issuer Identification. K. Meyer zu Selhausen, D. Fett. https://www.rfc-editor.org/rfc/rfc9207
+
+[47] OAuth Client ID Metadata Document. A. Parecki, E. Smith. Internet-Draft, version 00, October 2025. This is the version that MCP 2026-07-28 names. Later versions exist. https://www.ietf.org/archive/id/draft-ietf-oauth-client-id-metadata-document-00.html
+
+[48] RFC 9700: Best Current Practice for OAuth 2.0 Security. T. Lodderstedt, J. Bradley, A. Labunets, D. Fett. https://www.rfc-editor.org/rfc/rfc9700
+
+[49] MCP Client Registration, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration
+
+[50] MCP Authorization Security Considerations, Version 2026-07-28. https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations
 
 ## Informative: Security Research
 

@@ -789,6 +789,7 @@ A client can also send an earlier-version request with a `2026-07-28` version he
 | In a gateway that reads the body, reject duplicate keys and keys that differ only in letter case from another key or from an expected key | Section 6.2 |
 | If a gateway makes a security decision, do not let clients reach the server without it | Section 6.2 |
 | Do not run operations in a protocol version that the operator does not accept | Section 6.2 |
+| In an authorization proxy, get the user's consent for each client before the flow goes to the third party, whether the client registered itself or uses a metadata document | Section 7.6.4 |
 | Consider user-level authentication flow where the MCP server obtains credentials on behalf of the specific user | Section 2.5 |
 
 ### Thin Adapter Status
