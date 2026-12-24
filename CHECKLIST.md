@@ -78,6 +78,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] Per-tool rate limits implemented (recommended: 60 calls/minute/tool; SPEC 4.6)
 - [ ] Global rate limit implemented as safety backstop (recommended: 300 calls/minute; SPEC 4.6)
 - [ ] Rate limit error messages explicitly discourage LLM retry behavior (SPEC 4.6)
+- [ ] Each paid service that a tool uses has a hard spending limit and an alert below it. If the service has no hard limit, the server counts the cost and refuses calls above a limit (SPEC 4.6)
 
 **Logging**
 
@@ -123,6 +124,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 
 - [ ] Lock file committed (Gemfile.lock, package-lock.json, etc.; SPEC 11.3)
 - [ ] Dependency vulnerability scanning configured (bundle audit, npm audit, etc.; SPEC 11.3)
+- [ ] Static analysis of the server's own code configured and tested with unsafe sample code (SPEC 12.1)
 - [ ] Transport isolation: one transport per server process (SPEC 6.3)
 
 ---
@@ -154,7 +156,7 @@ Copy this checklist into your project's issue tracker or planning document at th
 - [ ] Protected Resource Metadata (RFC 9728) is published and clients can find it, if the server uses OAuth (7.6.7)
 - [ ] New servers do not use dynamic client registration, which is deprecated, unless there is a documented reason (7.6.8)
 - [ ] The consent page shows the host of the `redirect_uri`, and redirect URIs use HTTPS, `localhost`, or a loopback address (7.6.8)
-- [ ] Requests for client metadata documents meet the SSRF rules, client details are untrusted input, and a document that is not valid stops the authorization (7.6.8)
+- [ ] Requests for client metadata documents meet the SSRF rules, client details are untrusted input, redirects are not followed, logos come from a trusted server, a document that is not valid or that has a shared secret stops the authorization, and the user is then not sent to the client (7.6.8)
 
 ---
 
